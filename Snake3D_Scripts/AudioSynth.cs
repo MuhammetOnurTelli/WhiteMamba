@@ -1,0 +1,164 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Snake3D
+{
+    /// <summary>
+    /// Önce Resources/Audio altındaki isteğe bağlı özel ses dosyalarını kontrol eder;
+    /// yoksa katmanlı organik foley sesleri (ısırık çıtırtısı, kristal arpej, tıslama, rüzgâr) kodla üretir.
+    /// </summary>
+    public class AudioSynth : MonoBehaviour
+    {
+        private const int Rate = 44100;
+        private const string MuteKey = "Snake3D.Muted";
+
+        public bool Muted { get; private set; }
+
+        private AudioSource sfx, hum, ambient;
+        private AudioClip eat, bonus, swoosh, thud, humClip, windClip;
+        private readonly List<AudioClip> generatedClips = new List<AudioClip>();
+        private float lastTurn, swooshCooldown;
+
+        public void Init()
+        {
+            var rng = new System.Random(19);
+
+            // Yem: elma çıtırtısı + sıcak armonik onay tonu
+            eat = LoadOrMake("Audio/eat", "Eat", 0.28f, t =>
+            {
+                float noise = (float)rng.NextDouble() * 2f - 1f;
+                float crunch = noise * Mathf.Exp(-t * 36f) * 0.35f;
+                float body = Tone(t < 0.07f ? 523.25f : 783.99f, t) * Mathf.Exp(-t * 11f) * 0.30f;
+                float spark = Tone(1046.5f, t) * Mathf.Exp(-t * 15f) * 0.14f;
+                return Mathf.Clamp(crunch + body + spark, -1f, 1f);
+            });
+
+            // Altın: kristal yükselen arpej
+            bonus = LoadOrMake("Audio/bonus", "Bonus", 0.65f, t =>
+            {
+                float[] notes = { 587.33f, 739.99f, 880f, 1174.66f, 1479.98f };
+                int n = Mathf.Min(notes.Length - 1, (int)(t / 0.075f));
+                float local = t - n * 0.075f;
+                float env = Mathf.Exp(-local * 7.5f) * Mathf.Exp(-t * 1.8f);
+                return (Tone(notes[n], t) + 0.35f * Tone(notes[n] * 2f, t) + 0.15f * Tone(notes[n] * 3f, t)) * env * 0.32f;
+            });
+
+            // Dönüş: yumuşak sürüngen sürünme / pul hışırtısı
+            float lp = 0f, prev = 0f;
+            swoosh = LoadOrMake("Audio/turn", "Swoosh", 0.24f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                lp += (w - lp) * 0.18f;
+                float bp = lp - prev * 0.85f;
+                prev = lp;
+                return bp * Mathf.Sin(t / 0.24f * Mathf.PI) * 0.55f;
+            });
+
+            // Çarpışma: tok alt-bas darbe + kaya dağılma gürültüsü
+            float crashLp = 0f;
+            thud = LoadOrMake("Audio/crash", "Thud", 0.72f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                crashLp += (w - crashLp) * 0.14f;
+                float sub = Mathf.Sin(2f * Mathf.PI * (110f * t - 55f * t * t)) * Mathf.Exp(-t * 5.2f) * 0.75f;
+                float rumble = crashLp * Mathf.Exp(-t * 4.5f) * 0.55f;
+                return Mathf.Clamp(sub + rumble, -1f, 1f);
+            });
+
+            // Boost: filtrelenmiş rüzgâr/ivme döngüsü
+            float hLp = 0f;
+            humClip = LoadOrMake("Audio/boost", "BoostLoop", 1.0f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                hLp += (w - hLp) * 0.08f;
+                float sub = Tone(72f, t) * 0.22f + Tone(144f, t) * 0.10f;
+                float air = hLp * (0.75f + 0.25f * Tone(5f, t)) * 0.45f;
+                return sub + air;
+            });
+
+            // Hafif doğa/rüzgâr arka plan sesi
+            float aLp = 0f;
+            windClip = LoadOrMake("Audio/ambient", "AmbientWind", 2.0f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                aLp += (w - aLp) * 0.025f;
+                float mod = 0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * 0.5f * t);
+                return aLp * mod * 0.4f;
+            });
+
+            sfx = gameObject.AddComponent<AudioSource>();
+            sfx.playOnAwake = false;
+
+            hum = gameObject.AddComponent<AudioSource>();
+            hum.playOnAwake = false;
+            hum.clip = humClip;
+            hum.loop = true;
+            hum.volume = 0f;
+            hum.Play();
+
+            ambient = gameObject.AddComponent<AudioSource>();
+            ambient.playOnAwake = false;
+            ambient.clip = windClip;
+            ambient.loop = true;
+            ambient.volume = 0.12f;
+            ambient.Play();
+
+            Muted = PlayerPrefs.GetInt(MuteKey, 0) == 1;
+            ApplyMute();
+        }
+
+        private AudioClip LoadOrMake(string resourcePath, string clipName, float seconds, System.Func<float, float> wave)
+        {
+            var existing = Resources.Load<AudioClip>(resourcePath);
+            if (existing != null) return existing;
+            var data = new float[(int)(Rate * seconds)];
+            for (int i = 0; i < data.Length; i++) data[i] = wave((float)i / Rate);
+            var clip = AudioClip.Create(clipName, data.Length, 1, Rate, false);
+            clip.SetData(data, 0);
+            generatedClips.Add(clip);
+            return clip;
+        }
+
+        private static float Tone(float frequency, float t)
+        {
+            return Mathf.Sin(2f * Mathf.PI * frequency * t);
+        }
+
+        public void Eat() { sfx.pitch = Random.Range(0.95f, 1.07f); sfx.PlayOneShot(eat, 0.85f); }
+        public void Bonus() { sfx.pitch = 1f; sfx.PlayOneShot(bonus, 0.9f); }
+        public void GameOver() { sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
+
+        public void ToggleMute()
+        {
+            Muted = !Muted;
+            PlayerPrefs.SetInt(MuteKey, Muted ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyMute();
+        }
+
+        private void ApplyMute()
+        {
+            sfx.mute = Muted;
+            hum.mute = Muted;
+            ambient.mute = Muted;
+        }
+
+        public void Tick(float dt, bool boosting, float turn)
+        {
+            hum.volume = Mathf.MoveTowards(hum.volume, boosting ? 0.32f : 0f, dt * 2.2f);
+            swooshCooldown -= dt;
+            if (turn != 0f && turn != lastTurn && swooshCooldown <= 0f)
+            {
+                sfx.pitch = Random.Range(0.88f, 1.15f);
+                sfx.PlayOneShot(swoosh, 0.32f);
+                swooshCooldown = 0.36f;
+            }
+            lastTurn = turn;
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var clip in generatedClips) if (clip != null) Destroy(clip);
+        }
+    }
+}
