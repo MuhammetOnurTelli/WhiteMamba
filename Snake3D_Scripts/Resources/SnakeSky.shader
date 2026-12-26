@@ -7,6 +7,7 @@ Shader "Snake3D/GradientSky"
         _Bottom ("Alt", Color) = (0.08, 0.12, 0.10, 1)
         _SunDir ("Gunes Yonu", Vector) = (0.4, 0.45, 0.75, 0)
         _SunColor ("Gunes Rengi", Color) = (1.0, 0.92, 0.78, 1)
+        _NightFactor ("Gece", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -21,6 +22,7 @@ Shader "Snake3D/GradientSky"
 
             fixed4 _Top, _Horizon, _Bottom, _SunColor;
             float4 _SunDir;
+            half _NightFactor;
 
             struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
@@ -44,9 +46,18 @@ Shader "Snake3D/GradientSky"
                     : lerp(_Horizon.rgb, _Bottom.rgb, sqrt(max(0.0, -y)));
                 float3 sunDir = normalize(_SunDir.xyz + float3(0.0, 1e-5, 0.0));
                 float sunDot = saturate(dot(d, sunDir));
-                float halo = pow(sunDot, 10.0) * 0.35;
-                float disc = smoothstep(0.9985, 0.9996, sunDot) * 2.5;
+                float halo = pow(sunDot, 10.0) * 0.35 * (1.0 - _NightFactor * 0.65);
+                float disc = smoothstep(0.9985, 0.9996, sunDot) * (2.5 - _NightFactor * 1.4);
                 sky += _SunColor.rgb * (halo + disc);
+
+                // Deterministik gece yıldızları (NaN-güvenli)
+                if (y > 0.12 && _NightFactor > 0.05)
+                {
+                    float3 cell = floor(d * 180.0);
+                    float h = frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+                    float starMask = smoothstep(0.9965, 0.9998, h) * smoothstep(0.12, 0.45, y) * _NightFactor;
+                    sky += fixed3(0.86, 0.92, 1.0) * starMask * 1.6;
+                }
                 return fixed4(sky, 1.0);
             }
             ENDCG

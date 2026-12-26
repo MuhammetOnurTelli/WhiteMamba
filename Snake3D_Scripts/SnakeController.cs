@@ -3,6 +3,20 @@ using UnityEngine;
 
 namespace Snake3D
 {
+    public enum SnakePerk
+    {
+        FasterConstriction,
+        DeeperStamina,
+        StealthCamouflage,
+        PotentVenom
+    }
+
+    public enum HuntingStyle
+    {
+        Constriction,
+        VenomBite
+    }
+
     /// <summary>
     /// Sürekli hareket, açlık/stamina döngüsü, atılma (Strike/Lunge), yol geçmişi ile
     /// kesintisiz organik gövde takibi ve SpatialGrid tabanlı çarpışma.
@@ -62,6 +76,18 @@ namespace Snake3D
         public bool JustSwallowed { get; private set; }
         public bool JustEscapedPrey { get; private set; }
         public PreySpawner.CaptureResult PendingCapture { get; private set; }
+        public bool ViperVisionActive { get; private set; }
+        public HuntingStyle Style { get; private set; } = HuntingStyle.Constriction;
+        public float StealthFactor { get; private set; }
+        public bool InTallGrass { get; private set; }
+        public bool AmbushReady { get { return StealthFactor > 0.55f || InWater; } }
+        public float SheddingProgress { get; private set; }
+        public bool SheddingReady { get { return SheddingProgress >= 1f; } }
+        public bool JustTongueFlicked { get { return headMesh != null && headMesh.TongueFlickedThisFrame; } }
+        public int PerkConstrictionLevel { get; private set; }
+        public int PerkStaminaLevel { get; private set; }
+        public int PerkStealthLevel { get; private set; }
+        public int PerkVenomLevel { get; private set; }
         public float StrikeCooldownProgress
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
@@ -183,6 +209,15 @@ namespace Snake3D
             ConstrictionGrip = 0f;
             JustSwallowed = false;
             JustEscapedPrey = false;
+            ViperVisionActive = false;
+            Style = HuntingStyle.Constriction;
+            StealthFactor = 0f;
+            InTallGrass = false;
+            SheddingProgress = 0f;
+            PerkConstrictionLevel = 0;
+            PerkStaminaLevel = 0;
+            PerkStealthLevel = 0;
+            PerkVenomLevel = 0;
             PendingCapture = default(PreySpawner.CaptureResult);
             for (int i = 0; i < waves.Length; i++) { waves[i] = -10f; waveStrengths[i] = 0.45f; }
 
@@ -313,6 +348,46 @@ namespace Snake3D
             frenzyActive = active;
         }
 
+        public void ToggleViperVision()
+        {
+            if (ViperVisionActive) ViperVisionActive = false;
+            else if (Stamina > 0.08f) ViperVisionActive = true;
+        }
+
+        public void ToggleHuntingStyle()
+        {
+            Style = Style == HuntingStyle.Constriction ? HuntingStyle.VenomBite : HuntingStyle.Constriction;
+        }
+
+        public void AddSheddingProgress(float amount)
+        {
+            SheddingProgress = Mathf.Clamp01(SheddingProgress + amount);
+        }
+
+        public void CompleteShedding(SnakePerk chosenPerk)
+        {
+            SheddingProgress = 0f;
+            Stamina = 1f;
+            exhausted = false;
+            Hunger = Mathf.Max(Hunger, 0.85f);
+            switch (chosenPerk)
+            {
+                case SnakePerk.FasterConstriction: PerkConstrictionLevel++; break;
+                case SnakePerk.DeeperStamina: PerkStaminaLevel++; break;
+                case SnakePerk.StealthCamouflage: PerkStealthLevel++; break;
+                case SnakePerk.PotentVenom: PerkVenomLevel++; break;
+            }
+        }
+
+        public float GetStealthDetectionMultiplier()
+        {
+            float baseMul = Mathf.Lerp(1.0f, 0.58f, StealthFactor);
+            if (InWater) baseMul = Mathf.Min(baseMul, 0.62f);
+            if (PerkStealthLevel > 0)
+                baseMul *= Mathf.Pow(0.84f, PerkStealthLevel);
+            return Mathf.Clamp(baseMul, 0.34f, 1.0f);
+        }
+
         public void CycleSkin()
         {
             skinIndex = (skinIndex + 1) % SnakeSkin.PresetCount;
@@ -349,11 +424,11 @@ namespace Snake3D
             }
             UpdateBody(dt);
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.06f + Mathf.Sin(clock * 2.2f) * 0.04f, Wetness);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.06f + Mathf.Sin(clock * 2.2f) * 0.04f, Wetness, SheddingProgress * 0.85f);
         }
 
         /// <summary>Bir kare ilerletir. Çarpışma veya açlık tükenmesinde false döner.</summary>
-        public bool Tick(float dt, float turnInput, bool boostInput)
+        public bool Tick(float dt, float turnInput, bool boostInput, float rainIntensity = 0f)
         {
             clock += dt;
             strikeAnimTime += dt;
@@ -367,25 +442,34 @@ namespace Snake3D
 
             if (isSwallowing)
             {
-                return TickSwallowing(dt);
+                return TickSwallowing(dt, rainIntensity);
             }
             if (IsConstricting)
             {
-                return TickConstriction(dt, turnInput, boostInput);
+                return TickConstriction(dt, turnInput, boostInput, rainIntensity);
             }
 
             if (strikeCdTimer > 0f) strikeCdTimer = Mathf.Max(0f, strikeCdTimer - dt);
             if (strikeTimer > 0f) strikeTimer = Mathf.Max(0f, strikeTimer - dt);
 
+            float staminaDrainScale = Mathf.Pow(0.78f, PerkStaminaLevel);
+            float staminaRegenScale = Mathf.Pow(1.25f, PerkStaminaLevel);
+
+            if (ViperVisionActive)
+            {
+                Stamina = Mathf.Max(0f, Stamina - 0.11f * staminaDrainScale * dt);
+                if (Stamina <= 0.02f) ViperVisionActive = false;
+            }
+
             bool boostPressedEdge = boostInput && !prevBoostInput;
             prevBoostInput = boostInput;
 
-            if (boostPressedEdge && strikeCdTimer <= 0f && Stamina >= strikeStaminaCost && !exhausted)
+            if (boostPressedEdge && strikeCdTimer <= 0f && Stamina >= strikeStaminaCost * staminaDrainScale && !exhausted)
             {
                 strikeTimer = strikeDuration;
                 strikeCdTimer = strikeCooldown;
                 strikeAnimTime = 0f;
-                Stamina = Mathf.Max(0f, Stamina - strikeStaminaCost);
+                Stamina = Mathf.Max(0f, Stamina - strikeStaminaCost * staminaDrainScale);
                 JustStruck = true;
             }
 
@@ -395,12 +479,12 @@ namespace Snake3D
             {
                 if (Boosting)
                 {
-                    Stamina = Mathf.Max(0f, Stamina - boostDrain * dt);
+                    Stamina = Mathf.Max(0f, Stamina - boostDrain * staminaDrainScale * dt);
                     if (Stamina <= 0f) exhausted = true;
                 }
-                else
+                else if (!ViperVisionActive)
                 {
-                    Stamina = Mathf.Min(1f, Stamina + boostRegen * (frenzyActive ? 1.45f : 1f) * dt);
+                    Stamina = Mathf.Min(1f, Stamina + boostRegen * staminaRegenScale * (frenzyActive ? 1.45f : 1f) * dt);
                 }
             }
 
@@ -416,7 +500,7 @@ namespace Snake3D
             float speed = Mathf.Min(maxSpeed, baseSpeed + speedPerSegment * (activeCount - startSegments));
             if (StrikeActive) speed *= strikeMultiplier;
             else if (Boosting) speed *= boostMultiplier;
-            if (InWater && !StrikeActive) speed *= 0.92f;
+            if (InWater && !StrikeActive) speed *= 1.18f; // Hızlı ve kıvrak yüzme hareketi
             if (frenzyActive) speed *= 1.10f;
             if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.22f; }
 
@@ -440,12 +524,13 @@ namespace Snake3D
             }
 
             float headLift = Mathf.Sin(clock * 6f) * 0.025f + (StrikeActive ? 0.12f : 0f);
+            UpdateWetness(dt, rainIntensity);
+            InTallGrass = arena != null && arena.IsInTallGrass(Head.position);
+            if (InTallGrass && !Boosting && !StrikeActive)
+                StealthFactor = Mathf.MoveTowards(StealthFactor, 1f, dt * 1.45f);
+            else
+                StealthFactor = Mathf.MoveTowards(StealthFactor, 0f, dt * 2.2f);
             float groundY = arena != null ? arena.GetHeightAt(Head.position.x, Head.position.z) : 0f;
-            InWater = arena != null && groundY < arena.WaterLevel;
-            bool nearShore = arena != null && groundY < arena.WaterLevel + 0.35f;
-            if (InWater) Wetness = Mathf.MoveTowards(Wetness, 1f, dt * 2.4f);
-            else if (nearShore) Wetness = Mathf.MoveTowards(Wetness, Mathf.Max(Wetness, 0.48f), dt * 0.8f);
-            else Wetness = Mathf.MoveTowards(Wetness, 0f, dt / 9f);
             float effectiveY = InWater ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
             Vector3 groundNormal = InWater
                 ? Vector3.up
@@ -464,16 +549,16 @@ namespace Snake3D
 
             float invulnShimmer = InvulnerableTimer > 0f ? (Mathf.Sin(clock * 28f) * 0.5f + 0.5f) * 0.55f : 0f;
             float skinPulse = digestionGlow * 0.85f + invulnShimmer + (StrikeActive ? 0.65f : (frenzyActive ? 0.35f : (Boosting ? 0.22f : 0f)));
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse, Wetness);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse, Wetness, SheddingProgress * 0.85f);
             return alive;
         }
 
-        private bool TickSwallowing(float dt)
+        private bool TickSwallowing(float dt, float rainIntensity)
         {
             swallowTimer -= dt;
             Boosting = false;
             targetMouthOpen = 1.42f;
-            UpdateWetness(dt);
+            UpdateWetness(dt, rainIntensity);
 
             float gy = arena != null ? arena.GetHeightAt(ConstrictionAnchor.x, ConstrictionAnchor.z) : 0f;
             float surfY = arena != null ? Mathf.Max(gy, arena.WaterLevel - 0.10f) : gy;
@@ -490,7 +575,7 @@ namespace Snake3D
             RecordPath();
             UpdateBody(dt);
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.72f + digestionGlow * 0.4f, Wetness);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.72f + digestionGlow * 0.4f, Wetness, SheddingProgress * 0.85f);
 
             if (swallowTimer <= 0f)
             {
@@ -502,7 +587,7 @@ namespace Snake3D
             return true;
         }
 
-        private bool TickConstriction(float dt, float turnInput, bool boostInput)
+        private bool TickConstriction(float dt, float turnInput, bool boostInput, float rainIntensity)
         {
             if (constrictTarget == null || !constrictTarget.Alive)
             {
@@ -514,11 +599,13 @@ namespace Snake3D
             bool squeezing = boostInput && !exhausted && Stamina > 0.02f;
             Boosting = squeezing;
 
-            float baseRate = 1f / EcologyRules.GetConstrictionDuration(constrictTarget.Archetype);
+            float perkSpeed = 1f + PerkConstrictionLevel * 0.32f;
+            float drainScale = Mathf.Pow(0.78f, PerkStaminaLevel);
+            float baseRate = (1f / EcologyRules.GetConstrictionDuration(constrictTarget.Archetype)) * perkSpeed;
             if (squeezing)
             {
                 ConstrictionProgress = Mathf.Min(1f, ConstrictionProgress + baseRate * 1.85f * dt);
-                Stamina = Mathf.Max(0f, Stamina - 0.26f * dt);
+                Stamina = Mathf.Max(0f, Stamina - 0.26f * drainScale * dt);
                 if (Stamina <= 0f) exhausted = true;
                 ConstrictionGrip = Mathf.Min(1f, ConstrictionGrip + 0.45f * dt);
             }
@@ -555,12 +642,12 @@ namespace Snake3D
             heading = Mathf.Atan2(Forward.x, Forward.z) * Mathf.Rad2Deg;
             Head.rotation = Quaternion.Slerp(Head.rotation, Quaternion.LookRotation(Forward, Vector3.up) * Quaternion.Euler(0f, 0f, -16f), 1f - Mathf.Exp(-14f * dt));
             RecordPath();
-            UpdateWetness(dt);
+            UpdateWetness(dt, rainIntensity);
 
             targetMouthOpen = Mathf.Lerp(0.55f, 1.05f, ConstrictionProgress);
             UpdateBody(dt);
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, squeezing ? 0.55f : 0.25f, Wetness);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, squeezing ? 0.55f : 0.25f, Wetness, SheddingProgress * 0.85f);
 
             if (ConstrictionProgress >= 1f)
             {
@@ -577,14 +664,16 @@ namespace Snake3D
             return true;
         }
 
-        private void UpdateWetness(float dt)
+        private void UpdateWetness(float dt, float rainIntensity = 0f)
         {
             float groundY = arena != null ? arena.GetHeightAt(Head.position.x, Head.position.z) : 0f;
             InWater = arena != null && groundY < arena.WaterLevel;
             bool nearShore = arena != null && groundY < arena.WaterLevel + 0.35f;
+            float rainFloor = Mathf.Clamp01(rainIntensity) * 0.85f;
             if (InWater) Wetness = Mathf.MoveTowards(Wetness, 1f, dt * 2.4f);
+            else if (rainFloor > Wetness) Wetness = Mathf.MoveTowards(Wetness, rainFloor, dt * 0.9f);
             else if (nearShore) Wetness = Mathf.MoveTowards(Wetness, Mathf.Max(Wetness, 0.48f), dt * 0.8f);
-            else Wetness = Mathf.MoveTowards(Wetness, 0f, dt / 9f);
+            else Wetness = Mathf.MoveTowards(Wetness, rainFloor, dt / 9f);
         }
 
         // 3 aşamalı görsel atılma animasyonu: Geri çekilme (anticipation) -> Öne hamle (lunge) -> Toparlanma

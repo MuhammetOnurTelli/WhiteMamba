@@ -15,6 +15,7 @@ namespace Snake3D
             public bool captured;
             public PreyAI caughtPrey;
             public bool needsConstriction;
+            public bool appliedVenom;
             public bool wasScavenged;
             public PreyArchetype archetype;
             public string label;
@@ -46,6 +47,7 @@ namespace Snake3D
         private Action alertCallback;
         private Action<Vector3> leafCallback;
         private Action<Vector3> waterRippleCallback;
+        private Action<Vector3> venomScentCallback;
 
         private readonly List<PreyAI> rabbitPool = new List<PreyAI>();
         private readonly List<PreyAI> deerPool = new List<PreyAI>();
@@ -176,7 +178,8 @@ namespace Snake3D
             GameObject boarPrefab = null,
             GameObject goldenStagPrefab = null,
             Action<Vector3> onWaterRipple = null,
-            GameObject frogPrefab = null)
+            GameObject frogPrefab = null,
+            Action<Vector3> onVenomScent = null)
         {
             arena = arenaRef;
             snake = snakeRef;
@@ -185,6 +188,7 @@ namespace Snake3D
             alertCallback = onAlert;
             leafCallback = onLeafBurst;
             waterRippleCallback = onWaterRipple;
+            venomScentCallback = onVenomScent;
 
             Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 14, rabbitPrefab);
             Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
@@ -211,7 +215,7 @@ namespace Snake3D
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
             var ai = go.AddComponent<PreyAI>();
-            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback, waterRippleCallback);
+            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback, waterRippleCallback, venomScentCallback);
             return ai;
         }
 
@@ -241,7 +245,12 @@ namespace Snake3D
             float strikeCaptureBonus,
             out CaptureResult capture,
             bool playerBusy = false,
-            IReadOnlyList<PredatorAI> predators = null)
+            IReadOnlyList<PredatorAI> predators = null,
+            float stealthDetectMult = 1f,
+            bool isNight = false,
+            bool snakeInWater = false,
+            float thermalAmount = 0f,
+            bool venomStyle = false)
         {
             capture = default(CaptureResult);
             Vector3 headPos = snake.Head.position;
@@ -304,7 +313,8 @@ namespace Snake3D
                     }
                 }
 
-                bool stillAlive = prey.Tick(dt, headPos, headFwd, deerCentroid, hasDeerHerd, predThreatPos, hasPredThreat);
+                prey.SetThermalHighlight(thermalAmount);
+                bool stillAlive = prey.Tick(dt, headPos, headFwd, deerCentroid, hasDeerHerd, predThreatPos, hasPredThreat, stealthDetectMult, isNight, snakeInWater);
                 if (!stillAlive)
                 {
                     activeList.RemoveAt(i);
@@ -320,12 +330,15 @@ namespace Snake3D
                 float catchR = prey.Spec.captureRadius + snake.headRadius + strikeCaptureBonus;
                 if (!capture.captured && d.sqrMagnitude < catchR * catchR)
                 {
-                    bool needConstrict = EcologyRules.RequiresConstriction(prey.Archetype, prey.IsDowned);
+                    bool rawNeedsConstrict = EcologyRules.RequiresConstriction(prey.Archetype, prey.IsDowned);
+                    bool applyVenomNow = venomStyle && rawNeedsConstrict && !prey.IsEnvenomed;
+                    bool needConstrict = rawNeedsConstrict && !applyVenomNow && !(prey.IsEnvenomed && prey.VenomProgress >= 0.55f);
                     capture = new CaptureResult
                     {
                         captured = true,
                         caughtPrey = prey,
                         needsConstriction = needConstrict,
+                        appliedVenom = applyVenomNow,
                         wasScavenged = prey.IsDowned,
                         archetype = prey.Archetype,
                         label = prey.Spec.label,
@@ -338,7 +351,7 @@ namespace Snake3D
                         isGolden = prey.Spec.isGolden,
                         color = prey.Spec.blipColor
                     };
-                    if (!needConstrict)
+                    if (!needConstrict && !applyVenomNow)
                     {
                         prey.BeginSwallow(headPos);
                         if (capture.isGolden)

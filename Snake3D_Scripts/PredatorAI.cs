@@ -74,6 +74,7 @@ namespace Snake3D
         private float stealCheckTimer;
         private PreyAI huntedPrey;
         private Vector3 yieldFromPos;
+        private float thermalLevel;
         private bool built;
 
         private Action<Vector3> onDust;
@@ -265,8 +266,33 @@ namespace Snake3D
         {
             Active = false;
             huntedPrey = null;
+            SetThermalHighlight(0f);
             CurrentState = State.Patrol;
             gameObject.SetActive(false);
+        }
+
+        public void SetThermalHighlight(float amount)
+        {
+            float t = Mathf.Clamp01(amount);
+            if (Mathf.Abs(t - thermalLevel) < 0.02f) return;
+            thermalLevel = t;
+            Color heat = new Color(1.0f, 0.12f, 0.05f) * 2.75f;
+            Material[] list = { mainMat, accentMat };
+            for (int i = 0; i < list.Length; i++)
+            {
+                Material m = list[i];
+                if (m == null || !m.HasProperty("_EmissionColor")) continue;
+                if (t > 0.01f)
+                {
+                    m.EnableKeyword("_EMISSION");
+                    m.SetColor("_EmissionColor", heat * t);
+                }
+                else
+                {
+                    m.DisableKeyword("_EMISSION");
+                    m.SetColor("_EmissionColor", Color.black);
+                }
+            }
         }
 
         public void StunAndRetreat(Vector3 awayFromSnake, float duration = 5.0f)
@@ -287,7 +313,8 @@ namespace Snake3D
             float playerAggroMult = 1f,
             PredatorAI nearbyBear = null,
             PreySpawner preySpawner = null,
-            Action<string, Vector3> onEcoEvent = null)
+            Action<string, Vector3> onEcoEvent = null,
+            float stealthDetectMult = 1f)
         {
             if (!Active) return;
             clock += dt;
@@ -297,7 +324,7 @@ namespace Snake3D
             toSnake.y = 0f;
             float dist = toSnake.magnitude;
             Vector3 dirToSnake = dist > 0.01f ? toSnake / dist : moveDir;
-            float effectiveDetect = Spec.detectRadius * Mathf.Max(0.8f, playerAggroMult);
+            float effectiveDetect = Spec.detectRadius * Mathf.Max(0.8f, playerAggroMult) * Mathf.Clamp(stealthDetectMult, 0.34f, 1.0f);
 
             // Ekoloji kuralı: Kurt ve Puma asla Ayı'ya saldırmaz; mesafesini koruyarak geri çekilir (Yield).
             if (Archetype != PredatorArchetype.Bear && nearbyBear != null && nearbyBear.Active && CurrentState != State.Yield)

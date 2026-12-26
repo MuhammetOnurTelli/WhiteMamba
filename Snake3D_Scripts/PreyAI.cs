@@ -50,6 +50,9 @@ namespace Snake3D
         public bool IsGrappled { get; private set; }
         public bool IsSwallowing { get; private set; }
         public bool IsDowned { get; private set; }
+        public bool IsEnvenomed { get; private set; }
+        public bool IsSleeping { get; private set; }
+        public float VenomProgress { get { return venomProgress; } }
         public bool IsEscapeImmune { get { return escapeImmunityTimer > 0f; } }
         public bool CanBeHuntedByPredator { get { return Alive && !IsGrappled && !IsSwallowing && !IsDowned; } }
         public float Alertness { get; private set; }
@@ -75,6 +78,10 @@ namespace Snake3D
         private float swallowTimer;
         private Vector3 swallowTargetPos;
         private float downedTimer;
+        private float venomProgress;
+        private float venomRate;
+        private float venomScentTimer;
+        private float thermalLevel;
         private Color originalHaloColor;
         private Vector3 tumbleVelocity;
         private float bankAngle;
@@ -89,6 +96,7 @@ namespace Snake3D
         private Action onAlert;
         private Action<Vector3> onLeafBurst;
         private Action<Vector3> onWaterRipple;
+        private Action<Vector3> onVenomScent;
         private float rippleTimer;
 
         private bool built;
@@ -102,7 +110,8 @@ namespace Snake3D
             Action<Vector3, bool> scentCallback = null,
             Action alertCallback = null,
             Action<Vector3> leafCallback = null,
-            Action<Vector3> waterRippleCallback = null)
+            Action<Vector3> waterRippleCallback = null,
+            Action<Vector3> venomScentCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
@@ -111,6 +120,7 @@ namespace Snake3D
             onAlert = alertCallback;
             onLeafBurst = leafCallback;
             onWaterRipple = waterRippleCallback;
+            onVenomScent = venomScentCallback;
 
             if (built) return;
             built = true;
@@ -327,6 +337,12 @@ namespace Snake3D
             IsGrappled = false;
             IsSwallowing = false;
             IsDowned = false;
+            IsEnvenomed = false;
+            IsSleeping = false;
+            venomProgress = 0f;
+            venomRate = 0f;
+            venomScentTimer = 0f;
+            SetThermalHighlight(0f);
             if (haloMat != null)
             {
                 if (haloMat.HasProperty("_BaseColor")) haloMat.SetColor("_BaseColor", originalHaloColor);
@@ -365,6 +381,11 @@ namespace Snake3D
             IsGrappled = false;
             IsSwallowing = false;
             IsDowned = false;
+            IsEnvenomed = false;
+            IsSleeping = false;
+            venomProgress = 0f;
+            venomRate = 0f;
+            SetThermalHighlight(0f);
             escapeImmunityTimer = 0f;
             swallowTimer = 0f;
             downedTimer = 0f;
@@ -446,6 +467,45 @@ namespace Snake3D
             BeginDownedCarcass(12f);
         }
 
+        public void ApplyVenom(float potency = 1f)
+        {
+            IsEnvenomed = true;
+            IsSleeping = false;
+            venomRate = 0.22f * Mathf.Max(0.6f, potency);
+            venomScentTimer = 0f;
+            wasAlerted = true;
+            startleTimer = 0.26f;
+            if (onVenomScent != null) onVenomScent(transform.position);
+        }
+
+        public void SetThermalHighlight(float amount)
+        {
+            float t = Mathf.Clamp01(amount);
+            if (Mathf.Abs(t - thermalLevel) < 0.02f) return;
+            thermalLevel = t;
+            bool coldBlooded = Archetype == PreyArchetype.RiverFrog;
+            Color warm = coldBlooded ? new Color(0.28f, 0.72f, 1.0f) * 0.9f : new Color(1.0f, 0.44f, 0.08f) * 2.35f;
+
+            ApplyThermalToMat(mainMat, warm, t, Spec.isGolden ? Spec.primaryColor * 0.55f : Color.black);
+            ApplyThermalToMat(accentMat, warm * 1.1f, t, Spec.isGolden ? Spec.accentColor * 0.95f : Color.black);
+        }
+
+        private static void ApplyThermalToMat(Material mat, Color thermalColor, float amount, Color baseEmission)
+        {
+            if (mat == null || !mat.HasProperty("_EmissionColor")) return;
+            Color target = Color.Lerp(baseEmission, thermalColor, amount);
+            if (target.maxColorComponent > 0.01f)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", target);
+            }
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", Color.black);
+            }
+        }
+
         /// <summary>Avı bir kare günceller. Ömür veya yutulma/takla süresi dolduysa false döner.</summary>
         public bool Tick(
             float dt,
@@ -454,7 +514,10 @@ namespace Snake3D
             Vector3 herdCentroid = default(Vector3),
             bool hasHerdCentroid = false,
             Vector3 predatorThreatPos = default(Vector3),
-            bool hasPredatorThreat = false)
+            bool hasPredatorThreat = false,
+            float stealthDetectMult = 1f,
+            bool isNight = false,
+            bool snakeInWater = false)
         {
             if (escapeImmunityTimer > 0f) escapeImmunityTimer = Mathf.Max(0f, escapeImmunityTimer - dt);
 
@@ -564,13 +627,34 @@ namespace Snake3D
                 }
             }
 
+            if (IsEnvenomed && !IsDowned)
+            {
+                venomProgress = Mathf.Clamp01(venomProgress + venomRate * dt);
+                venomScentTimer -= dt;
+                if (venomScentTimer <= 0f && onVenomScent != null)
+                {
+                    venomScentTimer = 0.24f;
+                    onVenomScent(transform.position);
+                }
+                if (venomProgress >= 1f)
+                {
+                    IsEnvenomed = false;
+                    BeginDownedCarcass(14f);
+                    return true;
+                }
+            }
+
             Vector3 desiredDir = moveDir;
             float speed = Spec.baseSpeed;
             bool urgent = false;
+            float effectiveDetect = Spec.detectRadius * Mathf.Clamp(stealthDetectMult, 0.30f, 1.0f);
+            if (snakeInWater && Archetype == PreyArchetype.RiverFrog) effectiveDetect *= 0.55f;
+            if (IsSleeping) effectiveDetect *= 0.52f;
 
-            if (distToThreat < Spec.detectRadius)
+            if (distToThreat < effectiveDetect || IsEnvenomed)
             {
-                float prox = Mathf.Clamp01(1f - distToThreat / Mathf.Max(0.1f, Spec.detectRadius));
+                IsSleeping = false;
+                float prox = Mathf.Clamp01(1f - distToThreat / Mathf.Max(0.1f, effectiveDetect));
                 Alertness = Mathf.Clamp01(Alertness + (0.9f + prox * 1.6f) * dt);
                 if (!wasAlerted)
                 {
@@ -583,7 +667,7 @@ namespace Snake3D
                 urgent = true;
                 Vector3 away = distToThreat > 0.01f ? -threatVec / distToThreat : -snakeForward;
 
-                if (Spec.canCharge && !threatIsPredator && distToThreat > 4.2f && distToThreat < 10.5f)
+                if (Spec.canCharge && !threatIsPredator && !IsEnvenomed && distToThreat > 4.2f && distToThreat < 10.5f)
                 {
                     stateTimer -= dt;
                     if (stateTimer <= 0f)
@@ -637,26 +721,38 @@ namespace Snake3D
                     }
                     speed = Spec.fleeSpeed * Mathf.Lerp(0.92f, 1.06f, Alertness);
                 }
+                if (IsEnvenomed)
+                    speed *= Mathf.Lerp(1.0f, 0.35f, venomProgress);
             }
             else
             {
                 Alertness = Mathf.MoveTowards(Alertness, 0f, dt * 0.35f);
                 wasAlerted = false;
                 state = Behavior.Graze;
-                stateTimer -= dt;
-                Vector3 toTarget = wanderTarget - transform.position;
-                toTarget.y = 0f;
-                if (stateTimer <= 0f || toTarget.sqrMagnitude < 4f)
-                    PickWanderTarget();
-                desiredDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : moveDir;
-                if (hasHerdCentroid && (Archetype == PreyArchetype.Deer || Archetype == PreyArchetype.GoldenStag))
+                if (isNight && (Archetype == PreyArchetype.Rabbit || Archetype == PreyArchetype.Deer))
                 {
-                    Vector3 toHerd = herdCentroid - transform.position;
-                    toHerd.y = 0f;
-                    if (toHerd.sqrMagnitude > 64f)
-                        desiredDir = (desiredDir * 0.72f + toHerd.normalized * 0.28f).normalized;
+                    IsSleeping = true;
+                    speed = 0f;
+                    desiredDir = moveDir;
                 }
-                speed = Spec.baseSpeed * 0.52f;
+                else
+                {
+                    IsSleeping = false;
+                    stateTimer -= dt;
+                    Vector3 toTarget = wanderTarget - transform.position;
+                    toTarget.y = 0f;
+                    if (stateTimer <= 0f || toTarget.sqrMagnitude < 4f)
+                        PickWanderTarget();
+                    desiredDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : moveDir;
+                    if (hasHerdCentroid && (Archetype == PreyArchetype.Deer || Archetype == PreyArchetype.GoldenStag))
+                    {
+                        Vector3 toHerd = herdCentroid - transform.position;
+                        toHerd.y = 0f;
+                        if (toHerd.sqrMagnitude > 64f)
+                            desiredDir = (desiredDir * 0.72f + toHerd.normalized * 0.28f).normalized;
+                    }
+                    speed = Spec.baseSpeed * 0.52f;
+                }
             }
 
             // Engel, sınır ve dik yamaç kaçınma (uzamsal ızgara ile O(1))
@@ -748,6 +844,12 @@ namespace Snake3D
 
         private void Animate(float dt, float speed, bool urgent)
         {
+            if (IsSleeping)
+            {
+                visualRoot.localPosition = new Vector3(0f, -0.10f, 0f);
+                visualRoot.localRotation = Quaternion.Euler(4f, 0f, 6f * Mathf.Sin(clock * 1.4f));
+                return;
+            }
             float strideFreq = urgent ? 13f : 5.5f;
             float swing = urgent ? 34f : 14f;
 

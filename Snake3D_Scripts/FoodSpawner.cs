@@ -41,11 +41,12 @@ namespace Snake3D
             GameObject boarPrefab = null,
             GameObject goldenStagPrefab = null,
             Action<Vector3> onWaterRipple = null,
-            GameObject frogPrefab = null)
+            GameObject frogPrefab = null,
+            Action<Vector3> onVenomScent = null)
         {
             preySpawner = GetComponent<PreySpawner>();
             if (preySpawner == null) preySpawner = gameObject.AddComponent<PreySpawner>();
-            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab, onWaterRipple, frogPrefab);
+            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab, onWaterRipple, frogPrefab, onVenomScent);
         }
 
         public void ResetFood()
@@ -58,11 +59,16 @@ namespace Snake3D
             float strikeCaptureBonus,
             out PreySpawner.CaptureResult capture,
             bool playerBusy = false,
-            IReadOnlyList<PredatorAI> predators = null)
+            IReadOnlyList<PredatorAI> predators = null,
+            float stealthDetectMult = 1f,
+            bool isNight = false,
+            bool snakeInWater = false,
+            float thermalAmount = 0f,
+            bool venomStyle = false)
         {
             if (preySpawner != null)
             {
-                preySpawner.Tick(dt, strikeCaptureBonus, out capture, playerBusy, predators);
+                preySpawner.Tick(dt, strikeCaptureBonus, out capture, playerBusy, predators, stealthDetectMult, isNight, snakeInWater, thermalAmount, venomStyle);
                 return;
             }
             capture = default(PreySpawner.CaptureResult);

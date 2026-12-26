@@ -12,7 +12,7 @@ namespace Snake3D
         private GUIStyle label, valueStyle, title, subStyle, btnStyle, badgeStyle, compassStyle, catchStyle;
         private Texture2D panelTex, btnTex, btnHoverTex, barBgTex;
         private Texture2D staminaTex, boostTex, hungerOkTex, hungerLowTex, accentTex, warnTex;
-        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator;
+        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter;
 
         private static readonly string[] CardinalLabels = { "K", "D", "G", "B" };
         private static readonly Vector3[] CardinalDirs = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
@@ -37,6 +37,7 @@ namespace Snake3D
             dotSnake = MakeSolid(new Color(0.45f, 1f, 0.45f, 1f));
             dotHerd = MakeSolid(new Color(0.84f, 0.56f, 1.0f, 0.92f));
             dotPredator = MakeSolid(new Color(1.0f, 0.20f, 0.16f, 0.98f));
+            dotShelter = MakeSolid(new Color(0.56f, 0.90f, 0.84f, 0.95f));
         }
 
         private void EnsureStyles()
@@ -139,6 +140,16 @@ namespace Snake3D
             if (game.State == GameState.Playing && game.Snake.IsConstricting && game.Snake.ConstrictTarget != null)
             {
                 DrawConstrictionMeter(w, h);
+            }
+            else if (game.State == GameState.Playing && game.SheddingReady)
+            {
+                var sr = new Rect(w * 0.5f - 195, h - 54, 390, 32);
+                GUI.DrawTexture(sr, panelTex);
+                GUI.DrawTexture(new Rect(sr.x + 12, sr.y + 27, sr.width - 24, 2f), dotShelter);
+                string sText = game.NearRockyShelter
+                    ? "SIĞINAKTASIN — [F] DERİ DEĞİŞTİR"
+                    : "DERİ DEĞİŞİMİ HAZIR — KAYA SIĞINAĞINA GİT (Mavi Kare)";
+                GUI.Label(sr, sText, badgeStyle);
             }
 
             if (game.Levels != null)
@@ -251,9 +262,13 @@ namespace Snake3D
             Vector3 hp = game.Snake.Head.position;
             string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + " • " + game.Levels.CurrentBiomeName) : "";
             string coords = Mathf.RoundToInt(hp.x) + ", " + Mathf.RoundToInt(hp.z);
-            var badge = new Rect(w * 0.5f - 235, 60, 470, 26);
+            string timeIcon = game.IsNight ? "☾ " : "";
+            string stealthTag = game.Snake.StealthFactor > 0.55f ? "  •  ● GİZLİ" : "";
+            string styleTag = game.Snake.Style == HuntingStyle.VenomBite ? "  •  [V] ZEHİR" : "  •  [V] BOĞMA";
+            string thermalTag = game.Snake.ViperVisionActive ? "  •  [Q/E] TERMAL" : "";
+            var badge = new Rect(w * 0.5f - 310, 60, 620, 26);
             GUI.DrawTexture(badge, panelTex);
-            GUI.Label(badge, zone + "  •  " + game.TimeOfDayLabel + " (T)" + (lvl.Length > 0 ? "  |  " + lvl : "") + "  (" + coords + ")", badgeStyle);
+            GUI.Label(badge, zone + stealthTag + "  •  " + timeIcon + game.TimeOfDayLabel + " (T)  •  " + game.WeatherLabel + " (O)" + styleTag + thermalTag + (lvl.Length > 0 ? "  |  " + lvl : "") + "  (" + coords + ")", badgeStyle);
         }
 
         private void DrawCompassBlip(Vector3 targetPos, Vector3 snakeFwd, float cx, float y, float halfW, Texture2D tex, float size)
@@ -301,6 +316,14 @@ namespace Snake3D
             {
                 for (int i = 0; i < herds.Length; i++)
                     DrawRadarEdgeMarker(herds[i], sp, radarRange, cx, cy, rPx - 3f, dotHerd, 5.5f);
+            }
+
+            // Kaya sığınakları (deri değişimi noktaları)
+            var shelters = game.Arena.RockyShelters;
+            if (shelters != null)
+            {
+                for (int i = 0; i < shelters.Length; i++)
+                    DrawRadarEdgeMarker(shelters[i], sp, radarRange, cx, cy, rPx - 2f, dotShelter, 6.5f);
             }
 
             // 4 yön dağ geçidi anıtları
@@ -396,13 +419,33 @@ namespace Snake3D
 
         private void DrawStateOverlay(float w, float h)
         {
+            if (game.State == GameState.ChoosingPerk)
+            {
+                var pBox = new Rect(w * 0.5f - 290, h * 0.5f - 135, 580, 270);
+                GUI.DrawTexture(pBox, panelTex);
+                GUI.DrawTexture(new Rect(pBox.x + 80, pBox.y + 18, pBox.width - 160, 2f), dotShelter);
+                var pTitle = new GUIStyle(title) { fontSize = 30 };
+                GUI.Label(new Rect(pBox.x, pBox.y + 24, pBox.width, 46), "DERİ DEĞİŞİMİ EVRİMİ", pTitle);
+                GUI.Label(new Rect(pBox.x + 24, pBox.y + 68, pBox.width - 48, 28), "Bir kalıcı özellik seç (1–4 veya tıkla):", subStyle);
+
+                if (GUI.Button(new Rect(pBox.x + 34, pBox.y + 108, 248, 56), "[1] Hızlı Boğma\n(+%32 sıkma hızı)", btnStyle))
+                    game.SelectPerk(SnakePerk.FasterConstriction);
+                if (GUI.Button(new Rect(pBox.x + 298, pBox.y + 108, 248, 56), "[2] Derin Dayanıklılık\n(-%22 enerji tüketimi)", btnStyle))
+                    game.SelectPerk(SnakePerk.DeeperStamina);
+                if (GUI.Button(new Rect(pBox.x + 34, pBox.y + 178, 248, 56), "[3] Gölge Kamuflaj\n(Daha küçük algılanma)", btnStyle))
+                    game.SelectPerk(SnakePerk.StealthCamouflage);
+                if (GUI.Button(new Rect(pBox.x + 298, pBox.y + 178, 248, 56), "[4] Güçlü Zehir\n(+%45 zehir gücü)", btnStyle))
+                    game.SelectPerk(SnakePerk.PotentVenom);
+                return;
+            }
+
             string head = null, sub = null;
             switch (game.State)
             {
                 case GameState.Ready:
                     head = "WHITE MAMBA";
-                    sub = "A/D: Dön  •  Shift/Space: Atılma  •  C: Kamera  •  T: Gün Işığı  •  K: Deri (" + game.Snake.CurrentSkinName + ")"
-                        + "\nAvları takip et, açlığın bitmeden yakala! Başlamak için Space / Enter";
+                    sub = "A/D: Dön  •  Shift/Space: Atılma  •  Q/E: Termal Görüş  •  V: Boğma/Zehir  •  O: Hava"
+                        + "\nT: Gün/Gece  •  K: Deri (" + game.Snake.CurrentSkinName + ")  •  F: Kaya Sığınağında Deri Değiştir";
                     break;
                 case GameState.Paused:
                     head = "DURAKLATILDI";
@@ -481,7 +524,7 @@ namespace Snake3D
             {
                 panelTex, btnTex, btnHoverTex, barBgTex, staminaTex, boostTex,
                 hungerOkTex, hungerLowTex, accentTex, warnTex,
-                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator
+                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter
             };
             foreach (var tx in all) if (tx != null) Destroy(tx);
         }

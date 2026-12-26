@@ -10,6 +10,7 @@ namespace Snake3D
     public class ParticleFX : MonoBehaviour
     {
         private const int BurstPool = 280;
+        private const int RainPool = 84;
         private const int MoteCount = 72;
         private const float MoteBoxHalf = 24f;
 
@@ -19,18 +20,26 @@ namespace Snake3D
             public Renderer r;
             public Vector3 velocity;
             public float life, maxLife, size, gravity;
+            public bool isScent;
+            public bool isEnvenomed;
         }
 
         private readonly Bit[] bits = new Bit[BurstPool];
+        private readonly Bit[] rainBits = new Bit[RainPool];
         private readonly Transform[] motes = new Transform[MoteCount];
         private readonly Vector3[] moteOffset = new Vector3[MoteCount];
-        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, leafMat, windMat, moteMat;
+        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, venomMat, rainMat, shedMat, leafMat, windMat, moteMat;
         private ArenaBuilder arena;
         private int next;
+        private int nextRain;
         private float clock;
         private float trailTimer;
         private float splashTimer;
         private float windTimer;
+        private float rainSpawnTimer;
+        private float rainRippleTimer;
+        private float scentReveal;
+        private float rainIntensity;
         private bool risingEmbers;
         private bool initialized;
 
@@ -45,6 +54,9 @@ namespace Snake3D
             strikeMat = VisualFactory.CreateMaterial(new Color(0.45f, 0.95f, 0.78f), 1.7f, 0.6f);
             waterSplashMat = VisualFactory.CreateMaterial(new Color(0.78f, 0.94f, 1.0f), 0.45f, 0.92f, 0.1f);
             scentMat = VisualFactory.CreateMaterial(new Color(0.55f, 0.96f, 0.68f), 1.45f, 0.3f, 0f);
+            venomMat = VisualFactory.CreateMaterial(new Color(0.42f, 1.0f, 0.14f), 2.3f, 0.6f, 0f);
+            rainMat = VisualFactory.CreateMaterial(new Color(0.74f, 0.86f, 1.0f), 0.38f, 0.95f, 0.1f);
+            shedMat = VisualFactory.CreateMaterial(new Color(0.92f, 0.94f, 0.96f), 0.55f, 0.82f, 0.18f);
             leafMat = VisualFactory.CreateMaterial(new Color(0.32f, 0.64f, 0.24f), 0.10f, 0.35f, 0f);
             windMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.96f, 1.0f), 1.65f, 0.5f, 0f);
             moteMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.98f, 0.58f), 1.25f, 0.4f);
@@ -56,6 +68,15 @@ namespace Snake3D
                 bit.t = bit.r.transform;
                 bit.t.gameObject.SetActive(false);
                 bits[i] = bit;
+            }
+
+            for (int i = 0; i < RainPool; i++)
+            {
+                var rb = new Bit();
+                rb.r = Create("Rain", rainMat, PrimitiveType.Cube);
+                rb.t = rb.r.transform;
+                rb.t.gameObject.SetActive(false);
+                rainBits[i] = rb;
             }
 
             for (int i = 0; i < MoteCount; i++)
@@ -177,18 +198,78 @@ namespace Snake3D
             }
         }
 
+        public void SetSensoryState(float revealAmount, float rainAmount)
+        {
+            scentReveal = Mathf.Clamp01(revealAmount);
+            rainIntensity = Mathf.Clamp01(rainAmount);
+        }
+
+        public void VenomBurst(Vector3 pos)
+        {
+            Burst(pos, venomMat, 36, 7.6f, 9.5f, 0.09f, 0.22f);
+        }
+
+        public void ShedBurst(Vector3 pos)
+        {
+            Burst(pos, shedMat, 48, 6.2f, 4.2f, 0.12f, 0.26f);
+        }
+
+        public void EmitRain(Vector3 focusPos, float dt, float intensity)
+        {
+            if (!IsReady() || intensity <= 0.05f) return;
+            rainSpawnTimer -= dt;
+            float interval = Mathf.Lerp(0.045f, 0.012f, intensity);
+            if (rainSpawnTimer <= 0f)
+            {
+                rainSpawnTimer = interval;
+                int drops = intensity > 0.5f ? 3 : 2;
+                for (int n = 0; n < drops; n++)
+                {
+                    Bit rb = rainBits[nextRain];
+                    nextRain = (nextRain + 1) % RainPool;
+                    if (rb == null || rb.t == null) continue;
+                    float rx = focusPos.x + Random.Range(-22f, 22f);
+                    float rz = focusPos.z + Random.Range(-22f, 22f);
+                    float gy = arena != null ? Mathf.Max(arena.GetHeightAt(rx, rz), arena.WaterLevel) : 0f;
+                    rb.t.position = new Vector3(rx, gy + Random.Range(14f, 22f), rz);
+                    rb.t.rotation = Quaternion.Euler(8f, 0f, 6f);
+                    rb.t.localScale = new Vector3(0.025f, 1.35f, 0.025f);
+                    rb.velocity = new Vector3(-2.6f, -26f, -1.8f);
+                    rb.gravity = 0f;
+                    rb.maxLife = rb.life = 0.72f;
+                    rb.t.gameObject.SetActive(true);
+                }
+            }
+            rainRippleTimer -= dt;
+            if (rainRippleTimer <= 0f)
+            {
+                rainRippleTimer = Mathf.Lerp(0.32f, 0.10f, intensity);
+                float rx = focusPos.x + Random.Range(-16f, 16f);
+                float rz = focusPos.z + Random.Range(-16f, 16f);
+                if (arena != null && arena.GetHeightAt(rx, rz) < arena.WaterLevel)
+                    WaterRipple(new Vector3(rx, arena.WaterLevel, rz));
+            }
+        }
+
         public void PreyScent(Vector3 pos, bool rare)
+        {
+            PreyScent(pos, rare, false);
+        }
+
+        public void PreyScent(Vector3 pos, bool rare, bool envenomed)
         {
             if (!IsReady()) return;
             Bit bit = bits[next];
             next = (next + 1) % BurstPool;
             if (bit == null || bit.t == null) return;
             float gy = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
+            bit.isScent = true;
+            bit.isEnvenomed = envenomed;
             bit.velocity = new Vector3(Random.Range(-0.35f, 0.35f), Random.Range(0.75f, 1.25f), Random.Range(-0.35f, 0.35f));
             bit.gravity = -0.15f;
-            bit.maxLife = bit.life = rare ? 2.5f : 1.9f;
-            bit.size = rare ? 0.22f : 0.16f;
-            bit.r.sharedMaterial = rare ? goldMat : scentMat;
+            bit.maxLife = bit.life = envenomed ? 3.2f : (rare ? 2.5f : 1.9f);
+            bit.size = envenomed ? 0.28f : (rare ? 0.22f : 0.16f);
+            bit.r.sharedMaterial = envenomed ? venomMat : (rare ? goldMat : scentMat);
             bit.t.position = new Vector3(pos.x, gy + 0.55f, pos.z);
             bit.t.localScale = Vector3.one * bit.size;
             bit.t.gameObject.SetActive(true);
@@ -286,7 +367,15 @@ namespace Snake3D
             {
                 if (bits[i] == null || bits[i].t == null) continue;
                 bits[i].life = 0f;
+                bits[i].isScent = false;
+                bits[i].isEnvenomed = false;
                 bits[i].t.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < RainPool; i++)
+            {
+                if (rainBits[i] == null || rainBits[i].t == null) continue;
+                rainBits[i].life = 0f;
+                rainBits[i].t.gameObject.SetActive(false);
             }
         }
 
@@ -305,6 +394,8 @@ namespace Snake3D
                 bit.maxLife = bit.life = Random.Range(0.42f, 0.95f);
                 bit.size = Random.Range(minSize, maxSize);
                 bit.r.sharedMaterial = mat;
+                bit.isScent = false;
+                bit.isEnvenomed = false;
                 bit.t.position = position;
                 bit.t.rotation = Random.rotation;
                 bit.t.localScale = Vector3.one * bit.size;
@@ -321,9 +412,12 @@ namespace Snake3D
             {
                 Bit bit = bits[i];
                 if (bit == null || bit.t == null || bit.life <= 0f) continue;
-                bit.life -= dt;
+                float decayMul = bit.isScent ? (1f + rainIntensity * 2.2f) : 1f;
+                bit.life -= dt * decayMul;
                 if (bit.life <= 0f)
                 {
+                    bit.isScent = false;
+                    bit.isEnvenomed = false;
                     bit.t.gameObject.SetActive(false);
                     continue;
                 }
@@ -337,8 +431,32 @@ namespace Snake3D
                     bit.velocity.x *= 0.7f;
                     bit.velocity.z *= 0.7f;
                 }
-                if (bit.gravity != 0f)
+                if (bit.isScent)
+                {
+                    float revealScale = Mathf.Lerp(1.0f, bit.isEnvenomed ? 2.15f : 1.85f, scentReveal);
+                    bit.t.localScale = Vector3.one * (bit.size * revealScale * Mathf.Clamp01(bit.life / bit.maxLife));
+                }
+                else if (bit.gravity != 0f)
                     bit.t.localScale = Vector3.one * (bit.size * (bit.life / bit.maxLife));
+            }
+
+            for (int i = 0; i < RainPool; i++)
+            {
+                Bit rb = rainBits[i];
+                if (rb == null || rb.t == null || rb.life <= 0f) continue;
+                rb.life -= dt;
+                if (rb.life <= 0f)
+                {
+                    rb.t.gameObject.SetActive(false);
+                    continue;
+                }
+                rb.t.position += rb.velocity * dt;
+                float floorY = arena != null ? Mathf.Max(arena.GetHeightAt(rb.t.position.x, rb.t.position.z), arena.WaterLevel) : 0f;
+                if (rb.t.position.y <= floorY)
+                {
+                    rb.life = 0f;
+                    rb.t.gameObject.SetActive(false);
+                }
             }
 
             // Ortam parçacıklarını geniş haritada oyuncu etrafında sürekli sarmala
@@ -362,7 +480,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, leafMat, windMat, moteMat };
+            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, venomMat, rainMat, shedMat, leafMat, windMat, moteMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }

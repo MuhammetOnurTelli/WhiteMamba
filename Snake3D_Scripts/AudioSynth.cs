@@ -14,10 +14,12 @@ namespace Snake3D
 
         public bool Muted { get; private set; }
 
-        private AudioSource sfx, hum, ambient;
+        private AudioSource sfx, hum, ambient, rainSource;
         private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, growlClip, playerHitClip, coilClip, swallowClip, thud, humClip, windClip;
+        private AudioClip rainClip, tongueClip, venomClip, shedClip, howlClip, birdClip, cricketClip, heartbeatClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
         private float lastTurn, swooshCooldown, alertCooldown, growlCooldown, coilCooldown;
+        private float bioTimer = 5f, howlTimer = 22f, heartTimer = 0.8f;
 
         public void Init()
         {
@@ -163,6 +165,76 @@ namespace Snake3D
                 return aLp * mod * 0.4f;
             });
 
+            // Yağmur döngüsü (hava durumuna göre crossfade)
+            float rLp = 0f;
+            rainClip = LoadOrMake("Audio/rain", "RainLoop", 2.0f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                rLp += (w - rLp) * 0.22f;
+                return (w * 0.26f + rLp * 0.52f) * 0.55f;
+            });
+
+            // Çatallı dil titreşimi / kısa tıslama
+            float tLp = 0f;
+            tongueClip = LoadOrMake("Audio/tongue", "TongueFlick", 0.14f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                tLp += (w - tLp) * 0.55f;
+                return (w - tLp) * Mathf.Sin(Mathf.Clamp01(t / 0.14f) * Mathf.PI) * 0.26f;
+            });
+
+            // Zehir enjeksiyonu (keskin tıslama + asit çıtırtısı)
+            float vLp = 0f;
+            venomClip = LoadOrMake("Audio/venom", "VenomBite", 0.36f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                vLp += (w - vLp) * 0.48f;
+                float hiss = (w - vLp * 0.55f) * Mathf.Exp(-t * 6.5f) * 0.52f;
+                float sting = Tone(Mathf.Lerp(1480f, 640f, t / 0.36f), t) * Mathf.Exp(-t * 12f) * 0.26f;
+                return Mathf.Clamp(hiss + sting, -1f, 1f);
+            });
+
+            // Deri değişimi tamamlanma (ışıldayan dingin akor)
+            shedClip = LoadOrMake("Audio/shed", "ShedComplete", 0.90f, t =>
+            {
+                float env = Mathf.Clamp01(t / 0.08f) * Mathf.Exp(-t * 2.4f);
+                return (Tone(392f, t) * 0.28f + Tone(493.88f, t) * 0.24f + Tone(587.33f, t) * 0.22f + Tone(783.99f, t) * 0.18f) * env;
+            });
+
+            // Uzak kurt uluması
+            howlClip = LoadOrMake("Audio/howl", "WolfHowl", 1.85f, t =>
+            {
+                float u = t / 1.85f;
+                float f = u < 0.25f ? Mathf.Lerp(260f, 415f, u / 0.25f) : Mathf.Lerp(415f, 340f, (u - 0.25f) / 0.75f);
+                float env = Mathf.Clamp01(t / 0.24f) * Mathf.Clamp01((1.85f - t) / 0.55f);
+                float vib = 1f + 0.015f * Mathf.Sin(2f * Mathf.PI * 5.2f * t);
+                return (Tone(f * vib, t) * 0.38f + Tone(f * 2f * vib, t) * 0.10f) * env;
+            });
+
+            // Gündüz kuş cıvıltısı
+            birdClip = LoadOrMake("Audio/bird", "BirdChirp", 0.38f, t =>
+            {
+                float n = t < 0.18f ? t : t - 0.20f;
+                if (t >= 0.18f && t < 0.20f) return 0f;
+                float f = Mathf.Lerp(2400f, 3450f, Mathf.Clamp01(n / 0.18f));
+                return Tone(f, t) * Mathf.Sin(Mathf.Clamp01(n / 0.18f) * Mathf.PI) * 0.18f;
+            });
+
+            // Gece cırcır böceği
+            cricketClip = LoadOrMake("Audio/cricket", "Cricket", 0.42f, t =>
+            {
+                float pulse = Mathf.Sin(2f * Mathf.PI * 26f * t) > 0f ? 1f : 0f;
+                return Tone(4180f, t) * pulse * Mathf.Sin(Mathf.Clamp01(t / 0.42f) * Mathf.PI) * 0.08f;
+            });
+
+            // Yırtıcı gerilim kalp atışı
+            heartbeatClip = LoadOrMake("Audio/heartbeat", "Heartbeat", 0.26f, t =>
+            {
+                float b1 = Mathf.Exp(-t * 28f) * Tone(58f, t);
+                float b2 = t > 0.11f ? Mathf.Exp(-(t - 0.11f) * 32f) * Tone(48f, t - 0.11f) * 0.65f : 0f;
+                return Mathf.Clamp((b1 + b2) * 0.55f, -1f, 1f);
+            });
+
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.playOnAwake = false;
 
@@ -179,6 +251,13 @@ namespace Snake3D
             ambient.loop = true;
             ambient.volume = 0.12f;
             ambient.Play();
+
+            rainSource = gameObject.AddComponent<AudioSource>();
+            rainSource.playOnAwake = false;
+            rainSource.clip = rainClip;
+            rainSource.loop = true;
+            rainSource.volume = 0f;
+            rainSource.Play();
 
             Muted = PlayerPrefs.GetInt(MuteKey, 0) == 1;
             ApplyMute();
@@ -238,6 +317,24 @@ namespace Snake3D
             sfx.pitch = Random.Range(0.94f, 1.06f);
             sfx.PlayOneShot(swallowClip, 0.88f);
         }
+        public void TongueFlick()
+        {
+            if (sfx == null || tongueClip == null) return;
+            sfx.pitch = Random.Range(0.95f, 1.12f);
+            sfx.PlayOneShot(tongueClip, 0.42f);
+        }
+        public void VenomBite()
+        {
+            if (sfx == null || venomClip == null) return;
+            sfx.pitch = Random.Range(0.92f, 1.08f);
+            sfx.PlayOneShot(venomClip, 0.90f);
+        }
+        public void ShedComplete()
+        {
+            if (sfx == null || shedClip == null) return;
+            sfx.pitch = 1f;
+            sfx.PlayOneShot(shedClip, 0.85f);
+        }
         public void GameOver() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 
         public void ToggleMute()
@@ -253,6 +350,48 @@ namespace Snake3D
             if (sfx != null) sfx.mute = Muted;
             if (hum != null) hum.mute = Muted;
             if (ambient != null) ambient.mute = Muted;
+            if (rainSource != null) rainSource.mute = Muted;
+        }
+
+        public void TickAtmosphere(float dt, float rainIntensity, bool isNight, float predatorTension)
+        {
+            if (rainSource != null)
+                rainSource.volume = Mathf.MoveTowards(rainSource.volume, Mathf.Clamp01(rainIntensity) * 0.34f, dt * 0.45f);
+            if (sfx == null) return;
+
+            bioTimer -= dt;
+            if (bioTimer <= 0f)
+            {
+                if (isNight)
+                {
+                    bioTimer = Random.Range(4.0f, 8.0f);
+                    if (cricketClip != null) { sfx.pitch = Random.Range(0.94f, 1.06f); sfx.PlayOneShot(cricketClip, 0.32f); }
+                }
+                else if (rainIntensity < 0.4f)
+                {
+                    bioTimer = Random.Range(7.0f, 14.0f);
+                    if (birdClip != null) { sfx.pitch = Random.Range(0.88f, 1.18f); sfx.PlayOneShot(birdClip, 0.28f); }
+                }
+                else bioTimer = 4f;
+            }
+
+            howlTimer -= dt;
+            if (howlTimer <= 0f)
+            {
+                howlTimer = isNight ? Random.Range(16f, 28f) : Random.Range(24f, 38f);
+                if (howlClip != null) { sfx.pitch = Random.Range(0.88f, 1.08f); sfx.PlayOneShot(howlClip, isNight ? 0.34f : 0.20f); }
+            }
+
+            if (predatorTension > 0.15f)
+            {
+                heartTimer -= dt;
+                if (heartTimer <= 0f)
+                {
+                    heartTimer = Mathf.Lerp(0.95f, 0.38f, Mathf.Clamp01(predatorTension));
+                    if (heartbeatClip != null) { sfx.pitch = 1f; sfx.PlayOneShot(heartbeatClip, 0.20f + predatorTension * 0.40f); }
+                }
+            }
+            else heartTimer = 0.6f;
         }
 
         public void Tick(float dt, bool boosting, float turn)

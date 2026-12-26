@@ -169,9 +169,9 @@ namespace Snake3D
                 float tNorm = (float)i / (ringCount - 1);
                 float slitherEnv = Mathf.Clamp01(tNorm * 3.2f) * (1f - tNorm * 0.35f);
                 float slopeSteep = Mathf.Clamp01(1f - surfaceUp.y);
-                float freq = (inWater ? 5.6f : (7.2f + slopeSteep * 4.5f)) * Mathf.Max(0.6f, gaitFreqScale);
-                float waveSpatial = inWater ? 1.25f : (1.45f + slopeSteep * 0.85f);
-                float amp = inWater ? 0.24f : Mathf.Lerp(0.13f, 0.20f, slopeSteep);
+                float freq = (inWater ? 6.2f : (7.2f + slopeSteep * 4.5f)) * Mathf.Max(0.6f, gaitFreqScale);
+                float waveSpatial = inWater ? 1.18f : (1.45f + slopeSteep * 0.85f);
+                float amp = inWater ? 0.28f : Mathf.Lerp(0.13f, 0.20f, slopeSteep);
                 float slitherLat = Mathf.Sin(clock * freq - arcBuffer[i] * waveSpatial) * amp * slitherEnv;
                 center += right * slitherLat;
 

@@ -133,5 +133,65 @@ namespace Snake3D
             return Input.GetKeyDown(KeyCode.K);
 #endif
         }
+
+        public static bool ViperVisionPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && (kb.qKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.E);
+#endif
+        }
+
+        public static bool VenomModeTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.vKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.V);
+#endif
+        }
+
+        public static bool InteractPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.fKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.F);
+#endif
+        }
+
+        public static bool WeatherTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.oKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.O);
+#endif
+        }
+
+        /// <summary>Deri değişimi avantaj seçimi için 1..4 döner; basılmadıysa 0.</summary>
+        public static int PerkChoicePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb == null) return 0;
+            if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) return 1;
+            if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) return 2;
+            if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) return 3;
+            if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) return 4;
+            return 0;
+#else
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) return 1;
+            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) return 2;
+            if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) return 3;
+            if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4)) return 4;
+            return 0;
+#endif
+        }
     }
 }

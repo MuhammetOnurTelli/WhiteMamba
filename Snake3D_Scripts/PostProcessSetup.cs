@@ -17,6 +17,7 @@ namespace Snake3D
         private float impactFlash;
         private float strikePulse;
         private float boostAmount;
+        private float thermalAmount;
 
 #if UNITY_RENDER_PIPELINE_UNIVERSAL || UNITY_6000_0_OR_NEWER
         private Volume volume;
@@ -24,6 +25,7 @@ namespace Snake3D
         private Vignette vignette;
         private Bloom bloom;
         private ColorAdjustments colorAdj;
+        private WhiteBalance wb;
         private ChromaticAberration chromatic;
 #endif
 
@@ -65,7 +67,7 @@ namespace Snake3D
             colorAdj.contrast.Override(13f);
             colorAdj.saturation.Override(9f);
 
-            var wb = profile.Add<WhiteBalance>(true);
+            wb = profile.Add<WhiteBalance>(true);
             wb.temperature.Override(4f);
             wb.tint.Override(1f);
 
@@ -95,36 +97,44 @@ namespace Snake3D
             strikePulse = Mathf.Max(strikePulse, Mathf.Clamp01(pulse));
         }
 
-        public void Tick(float dt, bool boosting, bool striking = false)
+        public void Tick(float dt, bool boosting, bool striking = false, float viperVision = 0f)
         {
             boostAmount = Mathf.Lerp(boostAmount, boosting ? 1f : 0f, 1f - Mathf.Exp(-8f * dt));
             strikePulse = Mathf.Lerp(strikePulse, striking ? 1f : 0f, 1f - Mathf.Exp(-14f * dt));
+            thermalAmount = Mathf.Lerp(thermalAmount, Mathf.Clamp01(viperVision), 1f - Mathf.Exp(-9f * dt));
             impactFlash = Mathf.MoveTowards(impactFlash, 0f, dt * 3.8f);
             crashFlash = Mathf.MoveTowards(crashFlash, 0f, dt * 2.2f);
 
 #if UNITY_RENDER_PIPELINE_UNIVERSAL || UNITY_6000_0_OR_NEWER
             if (vignette != null)
             {
-                float v = 0.18f + boostAmount * 0.12f + strikePulse * 0.10f + impactFlash * 0.08f + crashFlash * 0.30f;
+                float v = 0.18f + boostAmount * 0.12f + strikePulse * 0.10f + impactFlash * 0.08f + thermalAmount * 0.16f + crashFlash * 0.30f;
                 vignette.intensity.Override(v);
                 Color baseCol = new Color(0.02f, 0.03f, 0.04f);
+                Color thermalCol = new Color(0.10f, 0.04f, 0.28f);
                 Color hitCol = new Color(0.85f, 0.72f, 0.25f);
                 Color hurtCol = new Color(0.55f, 0.05f, 0.03f);
-                Color targetCol = Color.Lerp(baseCol, hitCol, impactFlash * 0.35f);
+                Color targetCol = Color.Lerp(baseCol, thermalCol, thermalAmount);
+                targetCol = Color.Lerp(targetCol, hitCol, impactFlash * 0.35f);
                 targetCol = Color.Lerp(targetCol, hurtCol, crashFlash);
                 vignette.color.Override(targetCol);
             }
             if (bloom != null)
             {
-                bloom.intensity.Override(0.36f + boostAmount * 0.12f + strikePulse * 0.14f + impactFlash * 0.28f + crashFlash * 0.32f);
+                bloom.intensity.Override(0.36f + boostAmount * 0.12f + strikePulse * 0.14f + impactFlash * 0.28f + thermalAmount * 0.55f + crashFlash * 0.32f);
             }
             if (colorAdj != null)
             {
-                colorAdj.postExposure.Override(0.14f + boostAmount * 0.06f + impactFlash * 0.16f - crashFlash * 0.12f);
+                colorAdj.postExposure.Override(0.14f + boostAmount * 0.06f + impactFlash * 0.16f + thermalAmount * 0.22f - crashFlash * 0.12f);
+                colorAdj.colorFilter.Override(Color.Lerp(Color.white, new Color(0.32f, 0.44f, 0.96f), thermalAmount));
+            }
+            if (wb != null)
+            {
+                wb.temperature.Override(Mathf.Lerp(4f, -58f, thermalAmount));
             }
             if (chromatic != null)
             {
-                float ca = boostAmount * 0.05f + strikePulse * 0.18f + impactFlash * 0.24f + crashFlash * 0.38f;
+                float ca = boostAmount * 0.05f + strikePulse * 0.18f + impactFlash * 0.24f + thermalAmount * 0.12f + crashFlash * 0.38f;
                 chromatic.intensity.Override(Mathf.Clamp01(ca));
             }
 #endif

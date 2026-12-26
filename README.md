@@ -18,6 +18,11 @@ Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **1000×1000m** oynanabi
 - **Ekoloji Fraksiyon Matrisi & Boğma/Yutma Döngüsü (`EcologyRules`, `SnakeController`, `PreyAI`, `PredatorAI`)**:
   - **Kurt / Puma:** küçük/orta avları (`Tavşan`, `Nehir Kurbağası`, `Geyik`) aktif avlar, devirdiği avı `12 sn` leş (`Kill-Steal`, `+15` ekstra skor) olarak bırakır; **Ayı**'lara asla saldırmaz ve `18–20m` mesafede geri çekilir (`Yield`). Oyuncu zayıfsa veya av boğuyorsa kurtlar daha agresif pusu kurar.
   - **Boğma (`Constriction`) & Sindirim Şişkinliği (`Bolus`):** `Tavşan`/`Nehir Kurbağası`/leşler anında yutulurken, **Geyik (`1.35 sn`)**, **Altın Geyik (`1.65 sn`)** ve **Yaban Domuzu (`1.90 sn`)** için yılan avın etrafına sarılır (`Shift/Space`: sıkıştır, `A/D`: bırak). Yutma anında çene `49°` açılır ve `bolus` şişkinliği gövdeden yavaşça ilerler.
+- **Duyusal Avlanma, Gece/Gündüz, Hava Durumu, Deri Değişimi & Zehir (`EnvironmentManager`, `PostProcessSetup`, `ParticleFX`, `AudioSynth`)**:
+  - **Termal / Engerek Görüşü (`Q`/`E`):** Sıcakkanlı avlar turuncu-kehribar, rakip yırtıcılar kızıl parlar; arazi soğuk mavi/mora döner. Her çatallı dil hareketi koku izlerini (`Scent Trails`) görünürleştirir.
+  - **Tam Gün-Gece (`T`) & Dinamik Hava (`O`):** Yıldızlı gece gökyüzü, gece uyuyan avlar (`Rabbit`/`Deer`), yağmur damlaları, su halkaları, ıslanan zemin/pullar ve yağmurda silinen koku izleri.
+  - **Deri Değişimi (`F`, `1–4`) & Zehirli Isırık (`V`):** Her 4 avda matlaşan deri, **4 Kaya Sığınağında** 4 kalıcı evrim avantajıyla yenilenir (`Hızlı Boğma`, `Derin Dayanıklılık`, `Gölge Kamuflaj`, `Güçlü Zehir`). Büyük avlar zehirle takip edilip yere yığılabilir.
+  - **Gizlilik, Yüzme & Atmosferik Ses:** Uzun çimde `● GİZLİ` + **`1.35×` Pusu** bonusu, suda **`1.18×` hızlı yüzme**; yağmur döngüsü, kuş/cırcır böceği, kurt uluması ve yırtıcı gerilim kalp atışı.
 - **Gerçekçi Yılan Anatomisi, Islaklık & Sindirim Döngüsü (`SnakeController`, `SnakeHeadMesh`, `SnakeBodyMesh`, `SnakeSkin`)**:
   - Zehir bezi yanaklı engerek başı, çene açılınca dikleşen **fildişi üst zehir dişleri**, çatallı dil, ince boyun → kaslı orta gövde → uzun kırbaç kuyruk profili ve 1024×1024 PBR engerek pul seti.
   - Eğime/hıza duyarlı `concertina/serpentine` S-dalgası, suda/kıyıda **ıslak parlaklık** (`~ ISLAK` göstergesi, karada `~9 sn`'de kurur) ve `Shift`/`Space` **`Strike`** atılma hamlesi (`2.15×` hız, `0.28 sn`, `1.6 sn` bekleme, `+0.48m` yakalama menzili).
@@ -42,6 +47,8 @@ Ayrıntılar: [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md) · Asset 
 | Dönüş | `A` / `D`, Sol / Sağ ok tuşları, ekranın sol/sağ yarısına basma |
 | **Atılma (Strike) & Hızlanma** | `Shift` / `Space`, iki parmakla basma |
 | Kamera (Takip / Geniş Keşif) | `C` |
+| **Termal Görüş / Av Stili / Hava** | `Q/E` · `V` · `O` |
+| **Deri Değiştir (Kaya Sığınağı)** | `F` (seçim: `1–4`) |
 | Gün Işığı Modu | `T` |
 | Yılan Derisi (`Beyaz Mamba`, `Zümrüt`, `Altın`, `Kara`) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |

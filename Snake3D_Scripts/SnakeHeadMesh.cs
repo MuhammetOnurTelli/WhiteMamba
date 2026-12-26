@@ -16,6 +16,8 @@ namespace Snake3D
         private Transform rightFang;
         private readonly List<Mesh> meshes = new List<Mesh>();
         private readonly List<Material> materials = new List<Material>();
+        public bool TongueFlickedThisFrame { get; private set; }
+        private bool wasInFlickWindow;
         private float currentMouth;
 
         public void Build(Material skinMat)
@@ -125,13 +127,17 @@ namespace Snake3D
             }
 
             // Doğal çift titreşimli çatallı dil hareketi
+            TongueFlickedThisFrame = false;
             if (tongue != null)
             {
                 float period = 2.1f;
                 float phase = clock % period;
+                bool inFlick = phase < 0.36f;
+                if (inFlick && !wasInFlickWindow) TongueFlickedThisFrame = true;
+                wasInFlickWindow = inFlick;
                 float flick = 0f;
                 float nod = 0f;
-                if (phase < 0.36f)
+                if (inFlick)
                 {
                     float u = phase / 0.36f;
                     flick = Mathf.Sin(u * Mathf.PI);

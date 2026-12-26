@@ -15,6 +15,7 @@ namespace Snake3D
         public TerrainField Field { get; private set; }
         public Vector3[] CardinalLandmarks { get; private set; } = new Vector3[4];
         public Vector3[] HerdHotspots { get; private set; } = new Vector3[6];
+        public Vector3[] RockyShelters { get; private set; } = new Vector3[4];
 
         private const int MacroTexSize = 512;
 
@@ -27,7 +28,10 @@ namespace Snake3D
 
         private TerrainChunkManager chunkManager;
         private Material rockMat, boulderMat, cairnStoneMat;
-        private Material barkMat, pineMat, leafMat, grassMat, bushMat, waterMat;
+        private Material barkMat, pineMat, leafMat, grassMat, bushMat, waterMat, shelterGlowMat;
+        private Material activeTerrainMat;
+        private float baseTerrainSmoothness = 0.18f;
+        private float rainWetness;
         private float waterScroll;
 
         public void Build(float halfSize, bool withObstacles, GameObject customRockPrefab = null)
@@ -56,15 +60,19 @@ namespace Snake3D
             grassMat = VisualFactory.CreateMaterial(new Color(0.32f, 0.50f, 0.20f), 0f, 0.16f, 0f);
             bushMat = VisualFactory.CreateMaterial(new Color(0.22f, 0.38f, 0.17f), 0f, 0.18f, 0f);
             waterMat = VisualFactory.CreateMaterial(new Color(0.11f, 0.39f, 0.48f), 0.04f, 0.94f, 0.32f);
+            shelterGlowMat = VisualFactory.CreateMaterial(new Color(0.56f, 0.90f, 0.84f), 0.85f, 0.45f, 0f);
 
-            materials.AddRange(new[] { rockMat, cairnStoneMat, barkMat, pineMat, leafMat, grassMat, bushMat, waterMat });
+            materials.AddRange(new[] { rockMat, cairnStoneMat, barkMat, pineMat, leafMat, grassMat, bushMat, waterMat, shelterGlowMat });
             if (boulderMat != rockMat) materials.Add(boulderMat);
 
             // Tek parça yansıtıcı su düzlemi (oyulmuş nehir yatağı ve 2 göl çanağını doldurur)
             BuildWaterPlane();
             BuildCardinalCairns(customRockPrefab);
+            BuildRockyShelters();
 
             Material initialTerrainMat = GetOrCreateBiomeTerrainMaterial("forest", false);
+            activeTerrainMat = initialTerrainMat;
+            baseTerrainSmoothness = 0.18f;
             var chunkRoot = new GameObject("TerrainChunks").transform;
             chunkRoot.SetParent(transform, false);
 
@@ -194,12 +202,87 @@ namespace Snake3D
             }
         }
 
+        private void BuildRockyShelters()
+        {
+            var root = new GameObject("RockyShelters").transform;
+            root.SetParent(transform, false);
+
+            Vector2[] offsets =
+            {
+                new Vector2(36f, 42f),
+                new Vector2(-118f, 66f),
+                new Vector2(142f, -38f),
+                new Vector2(-84f, -112f)
+            };
+
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                float sx = Mathf.Clamp(offsets[i].x, -HalfSize + 40f, HalfSize - 40f);
+                float sz = Mathf.Clamp(offsets[i].y, -HalfSize + 40f, HalfSize - 40f);
+                float sy = Mathf.Max(GetHeightAt(sx, sz), WaterLevel + 0.4f);
+                RockyShelters[i] = new Vector3(sx, sy, sz);
+
+                var alcove = new GameObject("RockyShelter_" + i).transform;
+                alcove.SetParent(root, false);
+                alcove.localPosition = new Vector3(sx, sy - 0.3f, sz);
+                alcove.localRotation = Quaternion.Euler(0f, i * 87f, 0f);
+
+                // Kemerli kaya kovuğu (oyuncunun içine girip deri değiştirmesi için çarpışmasız açıklık)
+                VisualFactory.Part(PrimitiveType.Sphere, "LeftPillar", alcove, new Vector3(-3.8f, 1.5f, -0.4f), new Vector3(3.2f, 3.6f, 3.8f), cairnStoneMat);
+                VisualFactory.Part(PrimitiveType.Sphere, "RightPillar", alcove, new Vector3(3.8f, 1.5f, -0.4f), new Vector3(3.2f, 3.6f, 3.8f), cairnStoneMat);
+                VisualFactory.Part(PrimitiveType.Sphere, "BackWall", alcove, new Vector3(0f, 1.8f, -3.4f), new Vector3(6.8f, 4.0f, 2.8f), cairnStoneMat);
+                var arch = VisualFactory.Part(PrimitiveType.Sphere, "Overhang", alcove, new Vector3(0f, 3.7f, -0.8f), new Vector3(8.8f, 2.2f, 5.6f), cairnStoneMat);
+                arch.transform.localRotation = Quaternion.Euler(8f, 0f, 0f);
+
+                var pad = VisualFactory.Part(PrimitiveType.Cylinder, "ShelterRing", alcove, new Vector3(0f, 0.34f, 0.6f), new Vector3(6.8f, 0.02f, 6.8f), shelterGlowMat);
+                var pr = pad.GetComponent<Renderer>();
+                pr.shadowCastingMode = ShadowCastingMode.Off;
+                pr.receiveShadows = false;
+            }
+        }
+
+        public bool IsNearRockyShelter(Vector3 pos, float radius = 7.5f)
+        {
+            float rSq = radius * radius;
+            for (int i = 0; i < RockyShelters.Length; i++)
+            {
+                float dx = pos.x - RockyShelters[i].x;
+                float dz = pos.z - RockyShelters[i].z;
+                if (dx * dx + dz * dz <= rSq) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Sıfır-collider deterministik uzun çim/çalı gizlenme alanı sorgusu.</summary>
+        public bool IsInTallGrass(Vector3 pos)
+        {
+            ZoneType z = GetZoneAt(pos);
+            if (z != ZoneType.Meadow && z != ZoneType.ForestClearing) return false;
+            float gy = GetHeightAt(pos.x, pos.z);
+            if (gy <= WaterLevel + 0.6f) return false;
+            if (GetNormalAt(pos.x, pos.z).y <= 0.84f) return false;
+            return Mathf.PerlinNoise(pos.x * 0.045f + 19f, pos.z * 0.045f + 19f) > 0.46f;
+        }
+
+        public void SetRainWetness(float rainAmount)
+        {
+            rainWetness = Mathf.Clamp01(rainAmount);
+            if (activeTerrainMat != null)
+            {
+                Color tint = Color.Lerp(Color.white, new Color(0.78f, 0.81f, 0.86f), rainWetness);
+                if (activeTerrainMat.HasProperty("_BaseColor")) activeTerrainMat.SetColor("_BaseColor", tint);
+                if (activeTerrainMat.HasProperty("_Color")) activeTerrainMat.SetColor("_Color", tint);
+                if (activeTerrainMat.HasProperty("_Smoothness"))
+                    activeTerrainMat.SetFloat("_Smoothness", Mathf.Lerp(baseTerrainSmoothness, 0.62f, rainWetness));
+            }
+        }
+
         public void Tick(Vector3 focusPos)
         {
             if (chunkManager != null) chunkManager.Tick(focusPos);
             if (waterMat != null && waterMat.HasProperty("_DetailAlbedoMap"))
             {
-                waterScroll += Time.deltaTime * 0.055f;
+                waterScroll += Time.deltaTime * Mathf.Lerp(0.055f, 0.115f, rainWetness);
                 waterMat.SetTextureOffset("_DetailAlbedoMap", new Vector2(waterScroll, waterScroll * 0.63f));
             }
         }
@@ -266,6 +349,9 @@ namespace Snake3D
         public void ApplyBiome(string biomeKey, Color groundTint, Color borderAccent, float emissionIntensity, bool emissiveGround)
         {
             Material tm = GetOrCreateBiomeTerrainMaterial(biomeKey, emissiveGround);
+            activeTerrainMat = tm;
+            baseTerrainSmoothness = biomeKey == "ice" ? 0.56f : 0.18f;
+            SetRainWetness(rainWetness);
             if (chunkManager != null) chunkManager.SetTerrainMaterial(tm);
 
             if (waterMat != null)

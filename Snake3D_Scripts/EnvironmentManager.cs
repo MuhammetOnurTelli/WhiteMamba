@@ -10,7 +10,15 @@ namespace Snake3D
         GoldenHour,
         Noon,
         Dusk,
+        Night,
         Dawn
+    }
+
+    public enum WeatherType
+    {
+        Clear,
+        Foggy,
+        Rain
     }
 
     /// <summary>
@@ -35,6 +43,12 @@ namespace Snake3D
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
         public string CurrentTimeLabel { get; private set; } = "Altın Saat";
+        public float NightFactor { get; private set; }
+        public bool IsNight { get { return NightFactor > 0.55f; } }
+        public WeatherType CurrentWeather { get; private set; } = WeatherType.Clear;
+        public string WeatherLabel { get; private set; } = "Açık";
+        public float RainIntensity { get; private set; }
+        public float FogBoost { get; private set; }
 
         private Light sun;
         private Material panoSkyMat;
@@ -42,8 +56,10 @@ namespace Snake3D
         private readonly Dictionary<string, Texture> skyCache = new Dictionary<string, Texture>();
 
         private Atmosphere target;
-        private float cyclePhase = 0.14f; // Altın Saat civarında başlar (0..1 = tam gün döngüsü)
-        private const float CycleDurationSeconds = 240f;
+        private float cyclePhase = 0.24f; // Gündüz/Altın saat geçişinde başlar (0..1 tam gün-gece döngüsü)
+        private const float CycleDurationSeconds = 260f;
+        private float weatherTimer = 78f;
+        private float thermalOverride;
         private bool initialized;
 
         public void Init(Light directionalSun)
@@ -89,9 +105,32 @@ namespace Snake3D
 
         public void CycleLightingMode()
         {
-            int next = ((int)Mode + 1) % 5;
+            int next = ((int)Mode + 1) % 6;
             Mode = (LightingMode)next;
             UpdateTimeLabel();
+        }
+
+        public void CycleWeather()
+        {
+            int next = ((int)CurrentWeather + 1) % 3;
+            CurrentWeather = (WeatherType)next;
+            weatherTimer = Random.Range(75f, 110f);
+            UpdateWeatherLabel();
+        }
+
+        public void SetThermalOverride(float amount)
+        {
+            thermalOverride = Mathf.Clamp01(amount);
+        }
+
+        private void UpdateWeatherLabel()
+        {
+            switch (CurrentWeather)
+            {
+                case WeatherType.Foggy: WeatherLabel = "Sisli"; break;
+                case WeatherType.Rain: WeatherLabel = "Yağmurlu"; break;
+                default: WeatherLabel = "Açık"; break;
+            }
         }
 
         private void UpdateTimeLabel()
@@ -100,13 +139,15 @@ namespace Snake3D
             if (Mode == LightingMode.GoldenHour) CurrentTimeLabel = "Altın Saat";
             else if (Mode == LightingMode.Noon) CurrentTimeLabel = "Gün Ortası";
             else if (Mode == LightingMode.Dusk) CurrentTimeLabel = "Alacakaranlık";
+            else if (Mode == LightingMode.Night) CurrentTimeLabel = "Gece";
             else if (Mode == LightingMode.Dawn) CurrentTimeLabel = "Şafak";
             else
             {
-                if (p < 0.25f) CurrentTimeLabel = "Şafak";
-                else if (p < 0.58f) CurrentTimeLabel = "Gün Ortası";
-                else if (p < 0.80f) CurrentTimeLabel = "Altın Saat";
-                else CurrentTimeLabel = "Alacakaranlık";
+                if (p < 0.16f) CurrentTimeLabel = "Şafak";
+                else if (p < 0.52f) CurrentTimeLabel = "Gün Ortası";
+                else if (p < 0.68f) CurrentTimeLabel = "Altın Saat";
+                else if (p < 0.80f) CurrentTimeLabel = "Alacakaranlık";
+                else CurrentTimeLabel = "Gece";
             }
         }
 
@@ -115,9 +156,10 @@ namespace Snake3D
             switch (Mode)
             {
                 case LightingMode.Dawn: return 0.08f;
-                case LightingMode.Noon: return 0.42f;
-                case LightingMode.GoldenHour: return 0.72f;
-                case LightingMode.Dusk: return 0.90f;
+                case LightingMode.Noon: return 0.34f;
+                case LightingMode.GoldenHour: return 0.60f;
+                case LightingMode.Dusk: return 0.74f;
+                case LightingMode.Night: return 0.90f;
                 default: return cyclePhase;
             }
         }
@@ -190,33 +232,81 @@ namespace Snake3D
                 cyclePhase = Mathf.Repeat(cyclePhase + dt / CycleDurationSeconds, 1f);
             UpdateTimeLabel();
 
+            // Dinamik hava durumu döngüsü (Açık / Sisli / Yağmurlu)
+            weatherTimer -= dt;
+            if (weatherTimer <= 0f)
+            {
+                float r = Random.value;
+                CurrentWeather = r < 0.48f ? WeatherType.Clear : (r < 0.76f ? WeatherType.Foggy : WeatherType.Rain);
+                weatherTimer = Random.Range(65f, 110f);
+                UpdateWeatherLabel();
+            }
+            float wk = 1f - Mathf.Exp(-0.85f * dt);
+            RainIntensity = Mathf.Lerp(RainIntensity, CurrentWeather == WeatherType.Rain ? 1f : 0f, wk);
+            FogBoost = Mathf.Lerp(FogBoost, CurrentWeather == WeatherType.Foggy ? 1f : (CurrentWeather == WeatherType.Rain ? 0.42f : 0f), wk);
+
             float p = GetEffectivePhase();
-            // Güneş yayı: yumuşak şafak -> öğle -> altın saat -> alacakaranlık
-            float arc = Mathf.Sin(p * Mathf.PI);
-            float pitch = Mathf.Lerp(14f, 62f, arc);
-            float yawOffset = Mathf.Lerp(-48f, 48f, p);
+            float targetNight = 0f;
+            if (p >= 0.76f) targetNight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.76f, 0.88f, p));
+            else if (p < 0.14f) targetNight = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.02f, 0.14f, p));
+            NightFactor = Mathf.Lerp(NightFactor, targetNight, 1f - Mathf.Exp(-1.6f * dt));
+
+            // Güneş / Ay yayı: şafak -> öğle -> altın saat -> alacakaranlık -> gece
+            float dayArc = Mathf.Clamp01(Mathf.Sin(Mathf.Clamp01(p / 0.78f) * Mathf.PI));
+            float pitch = Mathf.Lerp(14f, 62f, Mathf.Max(dayArc, NightFactor * 0.48f));
+            float yawOffset = Mathf.Lerp(-52f, 52f, p);
             Quaternion goalRot = Quaternion.Euler(pitch, target.sunEuler.y + yawOffset, 0f);
 
             Color warmTint = new Color(1.0f, 0.72f, 0.44f);
             Color noonTint = new Color(1.0f, 0.98f, 0.94f);
             Color duskTint = new Color(0.95f, 0.50f, 0.36f);
-            Color moodColor = p < 0.5f
-                ? Color.Lerp(warmTint, noonTint, Mathf.Clamp01(p * 2f))
-                : Color.Lerp(noonTint, duskTint, Mathf.Clamp01((p - 0.5f) * 2f));
+            Color moonTint = new Color(0.46f, 0.58f, 0.92f);
+            Color moodColor = p < 0.40f
+                ? Color.Lerp(warmTint, noonTint, Mathf.Clamp01(p / 0.40f))
+                : Color.Lerp(noonTint, duskTint, Mathf.Clamp01((p - 0.40f) / 0.36f));
+            moodColor = Color.Lerp(moodColor, moonTint, NightFactor);
 
-            Color goalSun = Color.Lerp(target.sunColor, target.sunColor * moodColor, 0.58f);
-            float goalIntensity = target.sunIntensity * Mathf.Lerp(0.72f, 1.12f, arc);
-            float goalExposure = target.skyExposure * Mathf.Lerp(0.74f, 1.08f, arc);
-            Color goalFog = Color.Lerp(target.fogColor * 0.72f, target.fogColor * moodColor, Mathf.Lerp(0.25f, 1.0f, arc));
+            float weatherDim = Mathf.Lerp(1.0f, 0.78f, RainIntensity) * Mathf.Lerp(1.0f, 0.88f, FogBoost * 0.5f);
+            Color goalSun = Color.Lerp(target.sunColor, target.sunColor * moodColor, Mathf.Lerp(0.58f, 0.92f, NightFactor));
+            float goalIntensity = target.sunIntensity * Mathf.Lerp(0.76f, 1.12f, dayArc) * Mathf.Lerp(1f, 0.28f, NightFactor) * weatherDim;
+            float goalExposure = target.skyExposure * Mathf.Lerp(0.76f, 1.08f, dayArc) * Mathf.Lerp(1f, 0.24f, NightFactor) * weatherDim;
+            Color nightFog = new Color(0.06f, 0.08f, 0.16f);
+            Color rainFog = new Color(0.32f, 0.38f, 0.46f);
+            Color goalFog = Color.Lerp(target.fogColor * 0.72f, target.fogColor * moodColor, Mathf.Lerp(0.25f, 1.0f, dayArc));
+            goalFog = Color.Lerp(goalFog, rainFog, RainIntensity * 0.45f * (1f - NightFactor * 0.5f));
+            goalFog = Color.Lerp(goalFog, nightFog, NightFactor * 0.85f);
+            if (thermalOverride > 0.001f)
+                goalFog = Color.Lerp(goalFog, new Color(0.06f, 0.08f, 0.24f), thermalOverride * 0.88f);
 
-            float k = 1f - Mathf.Exp(-1.6f * dt);
+            float fogMul = Mathf.Lerp(1.0f, 1.35f, NightFactor) * Mathf.Lerp(1.0f, 2.1f, FogBoost);
+            float goalFogDensity = target.fogDensity * fogMul;
+
+            float k = 1f - Mathf.Exp(-1.8f * dt);
             sun.transform.rotation = Quaternion.Slerp(sun.transform.rotation, goalRot, k);
             sun.color = Color.Lerp(sun.color, goalSun, k);
             sun.intensity = Mathf.Lerp(sun.intensity, goalIntensity, k);
+            RenderSettings.ambientIntensity = Mathf.Lerp(RenderSettings.ambientIntensity, Mathf.Lerp(0.94f, 0.36f, NightFactor), k);
             RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, goalFog, k);
-            RenderSettings.fogDensity = Mathf.Lerp(RenderSettings.fogDensity, target.fogDensity, k);
-            if (panoSkyMat != null && RenderSettings.skybox == panoSkyMat && panoSkyMat.HasProperty("_Exposure"))
-                panoSkyMat.SetFloat("_Exposure", Mathf.Lerp(panoSkyMat.GetFloat("_Exposure"), goalExposure, k));
+            RenderSettings.fogDensity = Mathf.Lerp(RenderSettings.fogDensity, goalFogDensity, k);
+            if (panoSkyMat != null && RenderSettings.skybox == panoSkyMat)
+            {
+                if (panoSkyMat.HasProperty("_Exposure"))
+                    panoSkyMat.SetFloat("_Exposure", Mathf.Lerp(panoSkyMat.GetFloat("_Exposure"), goalExposure, k));
+                if (panoSkyMat.HasProperty("_Tint"))
+                {
+                    Color targetTint = Color.Lerp(new Color(0.5f, 0.5f, 0.5f, 1f), new Color(0.22f, 0.28f, 0.46f, 1f), NightFactor);
+                    panoSkyMat.SetColor("_Tint", Color.Lerp(panoSkyMat.GetColor("_Tint"), targetTint, k));
+                }
+            }
+            if (fallbackSkyMat != null && RenderSettings.skybox == fallbackSkyMat)
+            {
+                if (fallbackSkyMat.HasProperty("_NightFactor"))
+                    fallbackSkyMat.SetFloat("_NightFactor", NightFactor);
+                Color top = Color.Lerp(target.fallbackTop, new Color(0.02f, 0.03f, 0.10f), NightFactor);
+                Color hor = Color.Lerp(target.fallbackHorizon, new Color(0.05f, 0.08f, 0.18f), NightFactor);
+                fallbackSkyMat.SetColor("_Top", top);
+                fallbackSkyMat.SetColor("_Horizon", hor);
+            }
         }
 
         private void OnDestroy()

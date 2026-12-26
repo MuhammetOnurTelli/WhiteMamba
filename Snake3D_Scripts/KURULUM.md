@@ -18,7 +18,11 @@
 | Dönüş | `A` / `D`, Sol / Sağ ok tuşları, ekranın sol/sağ yarısına basma |
 | **Atılma (Strike) & Hızlanma** | `Shift` / `Space`, iki parmakla basma |
 | Kamera (Takip / Geniş Keşif) | `C` |
-| Gün Işığı Modu (Otomatik / Altın Saat / Öğle / Alacakaranlık / Şafak) | `T` |
+| **Termal / Engerek Görüşü (Viper Vision)** | `Q` / `E` |
+| **Av Stili (Boğma / Zehirli Isırık)** | `V` |
+| **Kaya Sığınağında Deri Değiştir** | `F` (seçim: `1–4`) |
+| Gün/Gece Döngüsü | `T` |
+| Hava Durumu (Açık / Sisli / Yağmurlu) | `O` |
 | Yılan Derisi (Zümrüt Engerek / Beyaz Mamba / Altın Piton / Kara Mamba) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |
 | Ses Aç / Kapat | `M` veya sağ üst düğme |
@@ -48,5 +52,14 @@
   - Küçük/sucul avlar (`Tavşan`, `Nehir Kurbağası`, `Leş`) anında yakalanıp yutulur.
   - Orta/büyük canlı avlar (**Geyik `1.35 sn`**, **Altın Geyik `1.65 sn`**, **Yaban Domuzu `1.90 sn`**) **boğma sarmalı** gerektirir: yılan avın etrafına sarılır, `Shift/Space` basılı tutmak staminayı hafif harcayarak sıkmayı hızlandırır (`A/D` basılı tutmak bırakır). Yutma sırasında alt çene `49°`'ye kadar açılır ve avın **sindirim şişkinliği (bolus)** boyun/gövdeden yavaşça kuyruğa ilerler.
 - **Anatomi, Islaklık & Hareket:** Üst damakta açılır fildişi zehir dişleri, zehir bezi yanakları, ince boyun → kaslı orta gövde → uzun kırbaç kuyruk profili, yokuş/atılmaya duyarlı `concertina/serpentine` yürüyüş ve suda/kıyıda ıslak parlaklık (`~ ISLAK` göstergesi, karada `~9 sn`'de kurur).
+- **Duyusal Avlanma, Gece/Gündüz & Dinamik Hava:**
+  - **Termal Görüş (`Q`/`E`):** Enerji harcar; araziyi soğuk mavi/mora çekerken sıcakkanlı avları turuncu-kehribar, rakip yırtıcıları kızıl-kırmızı parlatır.
+  - **Çatallı Dil & Koku İzleri:** Her dil hareketi (`TongueFlick`) havuzlanmış koku izlerini görünürleştirir; yağmur (`O`) zemini/pulları ıslatıp karartır ve koku izlerini yavaşça siler.
+  - **Gece/Gündüz (`T`):** Gece görünürlük düşer, tavşan/geyikler uyku moduna (`%52` algılama) girerek pusuya açık hale gelir; yıldızlı gece gökyüzü (`SnakeSky.shader`) devreye girer.
+- **Deri Değişimi, Zehir & Gizlilik/Yüzme:**
+  - Her 4 avda bir deri matlaşır; radardaki mavi **Kaya Sığınağına** girip **`F`** ile deri değiştirerek **`1–4`** kalıcı özelliklerinden biri seçilir (`Hızlı Boğma`, `Derin Dayanıklılık`, `Gölge Kamuflaj`, `Güçlü Zehir`).
+  - **`V`** ile **Zehirli Isırık** moduna geçilebilir: büyük avlar zehirlenip toksik yeşil iz bırakarak zayıflar ve yere yığılır.
+  - Uzun çim/çalı alanlarında yavaş ilerlemek gizlilik (`● GİZLİ`) sağlar, `Shift/Space` ile **Pusu (`1.35×` skor)** vurulabilir; suda yüzmek **`1.18×`** hız kazandırır.
+- **Dinamik Ses Katmanları (`AudioSynth`):** Yağmur döngüsü, gündüz kuşları, gece cırcır böcekleri, uzak kurt uluması, dil tıslaması, zehir ısırığı, deri değişimi ve yaklaşan yırtıcı gerilim kalp atışı.
 - **Kamera & Fizik:** `SnakeController` alt adım içinde (`120 Hz`) yüksekliği günceller; `ChaseCamera` hem hedef hem `SmoothDamp` sonrası ara noktaları kontrol ederek tepelerin altına girmez.
 - **İsteğe Bağlı Model Kancaları (`GameManager` Inspector):** `rabbitModelPrefab`, `deerModelPrefab`, `boarModelPrefab`, `goldenStagModelPrefab`, `frogModelPrefab`, `wolfModelPrefab`, `cougarModelPrefab`, `bearModelPrefab`.

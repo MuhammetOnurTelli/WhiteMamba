@@ -84,17 +84,22 @@ namespace Snake3D
             }
         }
 
-        /// <summary>Boost, av çılgınlığı, sindirim nabzı ve suya girince ıslak sürüngen parlaklığı.</summary>
-        public static void UpdateDynamicPulse(Material mat, int index, float glowIntensity, float wetness = 0f)
+        /// <summary>Boost, av çılgınlığı, sindirim nabzı, ıslak parlaklık ve deri değişimi öncesi matlaşma.</summary>
+        public static void UpdateDynamicPulse(Material mat, int index, float glowIntensity, float wetness = 0f, float dullness = 0f)
         {
             if (mat == null) return;
             var p = Presets[Mathf.Abs(index) % Presets.Length];
             float wet = Mathf.Clamp01(wetness);
+            float dull = Mathf.Clamp01(dullness);
 
-            float targetSmooth = Mathf.Lerp(p.smoothnessScale, 1.0f, wet);
+            Color tint = Color.Lerp(p.baseTint, new Color(0.76f, 0.78f, 0.79f), dull * 0.48f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
+
+            float targetSmooth = Mathf.Clamp01(Mathf.Lerp(p.smoothnessScale, 1.0f, wet) - dull * 0.38f);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", targetSmooth);
             if (mat.HasProperty("_GlossMapScale")) mat.SetFloat("_GlossMapScale", targetSmooth);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", Mathf.Lerp(p.metallic, Mathf.Max(p.metallic, 0.34f), wet));
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", Mathf.Lerp(p.metallic, Mathf.Max(p.metallic, 0.34f), wet) * (1f - dull * 0.5f));
 
             if (!mat.HasProperty("_EmissionColor")) return;
             Color pulseColor = p.baseTint.r > 1.2f && p.baseTint.g > 1.2f

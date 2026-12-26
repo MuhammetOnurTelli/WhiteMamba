@@ -33,6 +33,7 @@ namespace Snake3D
         public Color UrgentThreatColor { get; private set; }
         public string LastEcoBanner { get; private set; }
         public float LastEcoBannerTimer { get; private set; }
+        public float NearestThreatTension { get; private set; }
 
         private ArenaBuilder arena;
         private SnakeController snake;
@@ -180,10 +181,17 @@ namespace Snake3D
             TrySpawnFrom(cougarPool, 1f);
         }
 
-        public void Tick(float dt, out HitEvent hitEvent, bool playerWeak = false, bool playerConstricting = false)
+        public void Tick(
+            float dt,
+            out HitEvent hitEvent,
+            bool playerWeak = false,
+            bool playerConstricting = false,
+            float stealthDetectMult = 1f,
+            float thermalAmount = 0f)
         {
             hitEvent = default(HitEvent);
             UrgentThreatLabel = string.Empty;
+            NearestThreatTension = 0f;
             if (LastEcoBannerTimer > 0f) LastEcoBannerTimer = Mathf.Max(0f, LastEcoBannerTimer - dt);
             if (ecoBannerCooldown > 0f) ecoBannerCooldown = Mathf.Max(0f, ecoBannerCooldown - dt);
             if (snake == null || snake.Head == null || arena == null) return;
@@ -191,6 +199,7 @@ namespace Snake3D
             Vector3 headPos = snake.Head.position;
             Vector3 headFwd = snake.Forward;
             float bestUrgentDist = float.MaxValue;
+            float bestTension = 0f;
 
             for (int i = activeList.Count - 1; i >= 0; i--)
             {
@@ -232,11 +241,19 @@ namespace Snake3D
                     snake.Hunger,
                     snake.Stamina,
                     playerConstricting);
-                p.Tick(dt, headPos, aggroMult, nearestBear, preySpawner, OnEcoEvent);
+                p.SetThermalHighlight(thermalAmount);
+                p.Tick(dt, headPos, aggroMult, nearestBear, preySpawner, OnEcoEvent, stealthDetectMult);
 
                 Vector3 diff = headPos - p.Position;
                 diff.y = 0f;
                 float dist = diff.magnitude;
+
+                if (dist < 38f && (p.CurrentState == PredatorAI.State.Stalk || p.CurrentState == PredatorAI.State.Telegraph || p.CurrentState == PredatorAI.State.Pounce))
+                {
+                    float t = Mathf.Clamp01(1f - dist / 38f);
+                    if (p.IsDangerous) t = Mathf.Max(t, 0.72f);
+                    if (t > bestTension) bestTension = t;
+                }
 
                 if (p.IsDangerous && dist < 38f && dist < bestUrgentDist)
                 {
@@ -283,6 +300,7 @@ namespace Snake3D
                 }
             }
 
+            NearestThreatTension = bestTension;
             refillTimer -= dt;
             if (refillTimer <= 0f)
             {
