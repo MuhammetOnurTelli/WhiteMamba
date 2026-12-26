@@ -12,7 +12,7 @@ namespace Snake3D
         private GUIStyle label, valueStyle, title, subStyle, btnStyle, badgeStyle, compassStyle, catchStyle;
         private Texture2D panelTex, btnTex, btnHoverTex, barBgTex;
         private Texture2D staminaTex, boostTex, hungerOkTex, hungerLowTex, accentTex, warnTex;
-        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter;
+        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter, dotCarcass;
 
         private static readonly string[] CardinalLabels = { "K", "D", "G", "B" };
         private static readonly Vector3[] CardinalDirs = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
@@ -38,6 +38,7 @@ namespace Snake3D
             dotHerd = MakeSolid(new Color(0.84f, 0.56f, 1.0f, 0.92f));
             dotPredator = MakeSolid(new Color(1.0f, 0.20f, 0.16f, 0.98f));
             dotShelter = MakeSolid(new Color(0.56f, 0.90f, 0.84f, 0.95f));
+            dotCarcass = MakeSolid(new Color(0.84f, 0.48f, 0.20f, 0.92f));
         }
 
         private void EnsureStyles()
@@ -151,6 +152,33 @@ namespace Snake3D
                     : "DERİ DEĞİŞİMİ HAZIR — KAYA SIĞINAĞINA GİT (Mavi Kare)";
                 GUI.Label(sr, sText, badgeStyle);
             }
+            else if (game.State == GameState.Playing && game.EcoEvents != null && !string.IsNullOrEmpty(game.EcoEvents.EventLabel))
+            {
+                var er2 = new Rect(w * 0.5f - 175, h - 46, 350, 26);
+                GUI.DrawTexture(er2, panelTex);
+                GUI.DrawTexture(new Rect(er2.x + 12, er2.y + 22, er2.width - 24, 2f), boostTex);
+                GUI.Label(er2, game.EcoEvents.EventLabel + "  (U)", badgeStyle);
+            }
+
+            // Aktif Boss tehdit çubuğu
+            if (game.State == GameState.Playing && game.Boss != null && game.Boss.Spawned && !game.Boss.Defeated && game.Boss.Engaged)
+            {
+                var bb = new Rect(w * 0.5f - 210, 232, 420, 42);
+                GUI.DrawTexture(bb, panelTex);
+                string ph = game.Boss.CurrentPhase == ApexBossAI.Phase.RoarWindup ? "⚠ KÜKRÜYOR!"
+                          : game.Boss.CurrentPhase == ApexBossAI.Phase.ChargeLane ? "⚠ HÜCUM!"
+                          : game.Boss.IsVulnerable ? "★ ZAYIF AN — SALDIR!" : "BÖLGE BOSSU";
+                var bt = new GUIStyle(badgeStyle) { fontSize = 12 };
+                bt.normal.textColor = game.Boss.IsVulnerable ? new Color(1f, 0.88f, 0.24f) : new Color(1f, 0.34f, 0.26f);
+                GUI.Label(new Rect(bb.x, bb.y + 3, bb.width, 18), ApexBossAI.DisplayName + "  •  " + ph, bt);
+                float segW = (bb.width - 36f) / ApexBossAI.MaxArmor;
+                for (int bi = 0; bi < ApexBossAI.MaxArmor; bi++)
+                {
+                    var sr = new Rect(bb.x + 14 + bi * (segW + 2.5f), bb.y + 24, segW, 9);
+                    GUI.DrawTexture(sr, barBgTex);
+                    if (bi < game.Boss.ArmorBars) GUI.DrawTexture(sr, dotPredator);
+                }
+            }
 
             if (game.Levels != null)
             {
@@ -187,7 +215,7 @@ namespace Snake3D
 
         private void DrawStatsCard()
         {
-            var card = new Rect(16, 16, 238, 224);
+            var card = new Rect(16, 16, 238, 246);
             GUI.DrawTexture(card, panelTex);
             GUI.DrawTexture(new Rect(card.x + 14, card.y + 11, card.width - 28, 2), accentTex);
 
@@ -213,6 +241,11 @@ namespace Snake3D
             GUI.Label(new Rect(card.x + 16, card.y + 174, card.width - 32, 18), staminaLabel, label);
             DrawBar(new Rect(card.x + 16, card.y + 192, card.width - 32, 8), game.Snake.Stamina, game.Snake.Boosting ? boostTex : staminaTex);
             DrawBar(new Rect(card.x + 16, card.y + 204, card.width - 32, 3), game.Snake.StrikeCooldownProgress, boostTex);
+
+            string denInfo = game.Den != null && game.Den.HasClaimedDen
+                ? ("YUVA: " + game.Den.CachedRations + "/" + TerritoryDenSystem.MaxCachedRations + "  •  ÇANTA: " + game.Den.CarriedRations + "/" + TerritoryDenSystem.MaxCarriedRations)
+                : "YUVA: [F] ile Sığınak Seç  •  [Tab]";
+            GUI.Label(new Rect(card.x + 16, card.y + 216, card.width - 32, 18), denInfo, label);
         }
 
         private void DrawTopCompass(float w)
@@ -318,12 +351,29 @@ namespace Snake3D
                     DrawRadarEdgeMarker(herds[i], sp, radarRange, cx, cy, rPx - 3f, dotHerd, 5.5f);
             }
 
-            // Kaya sığınakları (deri değişimi noktaları)
+            // Kaya sığınakları (deri değişimi noktaları) ve Ana Yuva
             var shelters = game.Arena.RockyShelters;
             if (shelters != null)
             {
                 for (int i = 0; i < shelters.Length; i++)
                     DrawRadarEdgeMarker(shelters[i], sp, radarRange, cx, cy, rPx - 2f, dotShelter, 6.5f);
+            }
+            if (game.Den != null && game.Den.HasClaimedDen)
+                DrawRadarEdgeMarker(game.Den.DenPosition, sp, radarRange, cx, cy, rPx - 2f, dotGold, 8.5f);
+            if (game.EcoEvents != null)
+            {
+                if (game.EcoEvents.HasActiveCarcass)
+                    DrawRadarEdgeMarker(game.EcoEvents.NearestCarcassPos, sp, radarRange, cx, cy, rPx - 3f, dotCarcass, 6.5f);
+                if (game.EcoEvents.MigrationActive)
+                    DrawRadarEdgeMarker(game.EcoEvents.MigrationPos, sp, radarRange, cx, cy, rPx - 3f, dotHerd, 8.0f);
+            }
+            if (game.Boss != null && game.Boss.Spawned && !game.Boss.Defeated)
+            {
+                float bp = 0.55f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 9f)) * 0.45f;
+                Color prevB = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, bp);
+                DrawRadarEdgeMarker(game.Boss.Position, sp, radarRange, cx, cy, rPx - 1f, dotPredator, 10.5f);
+                GUI.color = prevB;
             }
 
             // 4 yön dağ geçidi anıtları
@@ -419,6 +469,18 @@ namespace Snake3D
 
         private void DrawStateOverlay(float w, float h)
         {
+            if (game.State == GameState.Journal && game.Journal != null)
+            {
+                DrawJournalOverlay(w, h);
+                return;
+            }
+
+            if (game.State == GameState.GameOver && game.Journal != null)
+            {
+                DrawRunRecapOverlay(w, h);
+                return;
+            }
+
             if (game.State == GameState.ChoosingPerk)
             {
                 var pBox = new Rect(w * 0.5f - 290, h * 0.5f - 135, 580, 270);
@@ -468,6 +530,103 @@ namespace Snake3D
             GUI.DrawTexture(new Rect(box.x + 120, box.y + 18, box.width - 240, 2), accentTex);
             GUI.Label(new Rect(box.x, box.y + 28, box.width, 76), head, title);
             GUI.Label(new Rect(box.x + 32, box.y + 112, box.width - 64, 76), sub, subStyle);
+        }
+
+        private void DrawJournalOverlay(float w, float h)
+        {
+            var box = new Rect(w * 0.5f - 330, h * 0.5f - 190, 660, 380);
+            GUI.DrawTexture(box, panelTex);
+            GUI.DrawTexture(new Rect(box.x + 80, box.y + 16, box.width - 160, 2f), accentTex);
+            var hStyle = new GUIStyle(title) { fontSize = 28 };
+            GUI.Label(new Rect(box.x, box.y + 22, box.width, 40), "SAHA GÜNLÜĞÜ / ANSİKLOPEDİ", hStyle);
+
+            var d = game.Journal.Data;
+            string[] preyNames = { "Tavşan", "Geyik", "Yaban Domuzu", "Altın Geyik", "Nehir Kurbağası" };
+            string[] predNames = { "Kurt (Sürü)", "Puma (Pusu)", "Ayı (Bölge)" };
+
+            GUI.Label(new Rect(box.x + 30, box.y + 72, 280, 22), "AV TÜRLERİ", badgeStyle);
+            for (int i = 0; i < 5; i++)
+            {
+                string row = d.preySeen[i] ? (preyNames[i] + "  •  " + d.preyKills[i] + " av") : "??? (Keşfedilmedi)";
+                GUI.Label(new Rect(box.x + 36, box.y + 98 + i * 24, 280, 22), row, label);
+            }
+
+            GUI.Label(new Rect(box.x + 340, box.y + 72, 280, 22), "YIRTICILAR & BOSS", badgeStyle);
+            for (int i = 0; i < 3; i++)
+            {
+                string row = d.predSeen[i] ? (predNames[i] + "  ✓") : "???";
+                GUI.Label(new Rect(box.x + 346, box.y + 98 + i * 24, 280, 22), row, label);
+            }
+            string bossLine = d.bossSeen ? ("Kaya Pençe (Boss)  •  Zafer: " + d.bossesDefeated) : "Kadim Boss: ???";
+            GUI.Label(new Rect(box.x + 346, box.y + 174, 280, 22), bossLine, label);
+
+            GUI.Label(new Rect(box.x + 30, box.y + 236, 600, 22), "REKORLAR", badgeStyle);
+            int bs = Mathf.RoundToInt(d.bestSurvivalSeconds);
+            string rec = "En Uzun Yaşam: " + (bs / 60) + "dk " + (bs % 60) + "sn   •   En Uzun Boy: " + d.longestLength
+                       + "   •   Biyom Avları (O/Ç/B/V): " + d.biomeKills[0] + "/" + d.biomeKills[1] + "/" + d.biomeKills[2] + "/" + d.biomeKills[3];
+            GUI.Label(new Rect(box.x + 30, box.y + 266, 600, 44), rec, subStyle);
+            GUI.Label(new Rect(box.x + 30, box.y + 332, 600, 24), "Kapatmak için Tab / J veya Esc", subStyle);
+        }
+
+        private void DrawRunRecapOverlay(float w, float h)
+        {
+            var box = new Rect(w * 0.5f - 340, h * 0.5f - 175, 680, 350);
+            GUI.DrawTexture(box, panelTex);
+            GUI.DrawTexture(new Rect(box.x + 100, box.y + 16, box.width - 200, 2f), accentTex);
+
+            string head = game.LastDeathReason == DeathReason.Starved
+                ? "AÇLIKTAN TÜKENDİN"
+                : (game.LastDeathReason == DeathReason.Predator ? "YIRTICIYA YENİLDİN" : "OYUN BİTTİ");
+            var hStyle = new GUIStyle(title) { fontSize = 36 };
+            GUI.Label(new Rect(box.x, box.y + 24, box.width, 48), head, hStyle);
+
+            var j = game.Journal;
+            int sec = Mathf.RoundToInt(j.RunDuration);
+            string stats = "Skor: " + game.Score + "  (En iyi: " + game.HighScore + ")"
+                         + "\nSüre: " + (sec / 60) + ":" + (sec % 60).ToString("00") + "   •   En Uzun: " + j.RunMaxLength
+                         + "\nKüçük: " + j.KillsSmall + "  •  Orta: " + j.KillsMid + "  •  Büyük: " + j.KillsHeavy
+                         + "\nNadir: " + j.KillsRare + "  •  Leş: " + j.KillsScavenged
+                         + "\nMesafe: " + Mathf.RoundToInt(game.DistanceTraveled) + "m"
+                         + "\nBoss Durumu: " + j.BossStatusLabel;
+            GUI.Label(new Rect(box.x + 36, box.y + 84, 380, 175), stats, subStyle);
+
+            // 164x164 2D İz & Isı Haritası Recap
+            var map = new Rect(box.x + 468, box.y + 86, 164, 164);
+            GUI.DrawTexture(map, barBgTex);
+            float cell = map.width / FieldJournal.HeatmapGrid;
+            int maxHeat = 1;
+            for (int i = 0; i < j.Heatmap.Length; i++) if (j.Heatmap[i] > maxHeat) maxHeat = j.Heatmap[i];
+
+            Color prev = GUI.color;
+            for (int gz = 0; gz < FieldJournal.HeatmapGrid; gz++)
+            {
+                for (int gx = 0; gx < FieldJournal.HeatmapGrid; gx++)
+                {
+                    int val = j.Heatmap[gz * FieldJournal.HeatmapGrid + gx];
+                    if (val <= 0) continue;
+                    float t = Mathf.Clamp01((float)val / maxHeat);
+                    GUI.color = new Color(0.24f + t * 0.72f, 0.78f - t * 0.40f, 0.62f * (1f - t), 0.35f + t * 0.55f);
+                    GUI.DrawTexture(new Rect(map.x + gx * cell, map.y + (FieldJournal.HeatmapGrid - 1 - gz) * cell, cell, cell), dotWhite);
+                }
+            }
+            GUI.color = prev;
+
+            for (int i = 0; i < j.TrailPoints.Count; i++)
+            {
+                Vector2 p = j.TrailPoints[i];
+                float px = map.x + (p.x * 0.5f + 0.5f) * map.width;
+                float py = map.y + (-p.y * 0.5f + 0.5f) * map.height;
+                GUI.DrawTexture(new Rect(px - 1.5f, py - 1.5f, 3f, 3f), dotSnake);
+            }
+            for (int i = 0; i < j.KillPoints.Count; i++)
+            {
+                Vector2 p = j.KillPoints[i];
+                float px = map.x + (p.x * 0.5f + 0.5f) * map.width;
+                float py = map.y + (-p.y * 0.5f + 0.5f) * map.height;
+                GUI.DrawTexture(new Rect(px - 2.5f, py - 2.5f, 5f, 5f), dotGold);
+            }
+            GUI.Label(new Rect(map.x, map.y + 168, map.width, 18), "İZ & ISI HARİTASI", label);
+            GUI.Label(new Rect(box.x + 24, box.y + 292, box.width - 48, 34), "Yeniden avlanmak için Space / Enter veya tıkla", subStyle);
         }
 
         private void Row(Rect card, float yOffset, string key, string val)
@@ -524,7 +683,7 @@ namespace Snake3D
             {
                 panelTex, btnTex, btnHoverTex, barBgTex, staminaTex, boostTex,
                 hungerOkTex, hungerLowTex, accentTex, warnTex,
-                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter
+                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter, dotCarcass
             };
             foreach (var tx in all) if (tx != null) Destroy(tx);
         }

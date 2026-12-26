@@ -193,5 +193,25 @@ namespace Snake3D
             return 0;
 #endif
         }
+
+        public static bool JournalTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && (kb.tabKey.wasPressedThisFrame || kb.jKey.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.J);
+#endif
+        }
+
+        public static bool WorldEventTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.uKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.U);
+#endif
+        }
     }
 }

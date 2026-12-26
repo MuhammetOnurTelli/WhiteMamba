@@ -551,6 +551,27 @@ namespace Snake3D
             return false;
         }
 
+        /// <summary>Vadiden geçen mevsimsel 5'li geyik göç dalgasını havuzdan üretir.</summary>
+        public void SpawnMigrationWave(Vector3 start, Vector3 end)
+        {
+            int spawned = 0;
+            for (int i = 0; i < deerPool.Count && spawned < 5; i++)
+            {
+                if (deerPool[i].Alive) continue;
+                Vector2 jitter = UnityEngine.Random.insideUnitCircle * 9f;
+                Vector3 pos = new Vector3(
+                    Mathf.Clamp(start.x + jitter.x, -arena.HalfSize + 24f, arena.HalfSize - 24f),
+                    0f,
+                    Mathf.Clamp(start.z + jitter.y, -arena.HalfSize + 24f, arena.HalfSize - 24f));
+                pos.y = arena.GetHeightAt(pos.x, pos.z);
+                if (pos.y < arena.WaterLevel + 0.2f) continue;
+                deerPool[i].Activate(arena, pos, 0f);
+                deerPool[i].SetMigrationGoal(end + new Vector3(jitter.x, 0f, jitter.y), 32f);
+                activeList.Add(deerPool[i]);
+                spawned++;
+            }
+        }
+
         private void TrySpawnFrom(List<PreyAI> pool, bool closeToSnake)
         {
             for (int i = 0; i < pool.Count; i++)

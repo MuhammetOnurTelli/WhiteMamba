@@ -20,7 +20,9 @@
 | Kamera (Takip / Geniş Keşif) | `C` |
 | **Termal / Engerek Görüşü (Viper Vision)** | `Q` / `E` |
 | **Av Stili (Boğma / Zehirli Isırık)** | `V` |
-| **Kaya Sığınağında Deri Değiştir** | `F` (seçim: `1–4`) |
+| **Kaya Sığınağında Deri Değiştir / Ana Yuva** | `F` (seçim: `1–4`) |
+| **Saha Günlüğü / Ansiklopedi** | `Tab` / `J` |
+| **Dünya Olayı Değiştir (Sis/Rüzgar/Sel/Sıcak)** | `U` |
 | Gün/Gece Döngüsü | `T` |
 | Hava Durumu (Açık / Sisli / Yağmurlu) | `O` |
 | Yılan Derisi (Zümrüt Engerek / Beyaz Mamba / Altın Piton / Kara Mamba) | `K` |
@@ -60,6 +62,11 @@
   - Her 4 avda bir deri matlaşır; radardaki mavi **Kaya Sığınağına** girip **`F`** ile deri değiştirerek **`1–4`** kalıcı özelliklerinden biri seçilir (`Hızlı Boğma`, `Derin Dayanıklılık`, `Gölge Kamuflaj`, `Güçlü Zehir`).
   - **`V`** ile **Zehirli Isırık** moduna geçilebilir: büyük avlar zehirlenip toksik yeşil iz bırakarak zayıflar ve yere yığılır.
   - Uzun çim/çalı alanlarında yavaş ilerlemek gizlilik (`● GİZLİ`) sağlar, `Shift/Space` ile **Pusu (`1.35×` skor)** vurulabilir; suda yüzmek **`1.18×`** hız kazandırır.
-- **Dinamik Ses Katmanları (`AudioSynth`):** Yağmur döngüsü, gündüz kuşları, gece cırcır böcekleri, uzak kurt uluması, dil tıslaması, zehir ısırığı, deri değişimi ve yaklaşan yırtıcı gerilim kalp atışı.
+- **Ana Yuva & Erzak Depolama (`TerritoryDenSystem.cs`):** Kaya sığınaklarından biri **`F`** ile Ana Yuva olarak sahiplenilir; tokken (`>= %80`) yakalanan avlar çantaya (`0/3`) alınıp yuvaya (`0/6`) depolanır. Yuvadan uzak (`> 75m`) ve korumasız (`> 45 sn`) kalırsa çakallar erzak çalabilir.
+- **Leş Çürümesi, Leşçiller & Göç Dalgaları (`EcosystemEvents.cs`):** Taze → Talan Edilmiş → Kemik aşamalarında çürüyen havuzlanmış leşler, üstünde dönen leşçil kuşlar (`SkyFlock`), yerdeki çakallar ve vadiden geçen **5'li geyik göç dalgaları**.
+- **Dünya Olayları & Dikey Av Taktikleri (`U`):** Yoğun Vadi Sisi (`2.35×`), Şiddetli Rüzgar, **Ani Sel** (su seviyesi `+0.92m` yükselir) ve Kurak Sıcak Dalgası (`1.45×` açlık). Yokuş aşağı `Strike` (**`YAMAÇ PUSU`**, `1.18×` hız, `+0.35m` yakalama, **`1.40×` skor**) ve kaya/ağaç pusu koridorları.
+- **Kadim Bölge Bossu (`ApexBossAI.cs`):** `5` av / `350` skor / `14` uzunlukta kuzeybatı sırtında **`KADİM SIRT AYISI — KAYA PENÇE`** uyanır (`4` zırh çubuğu, kükreme + hücum koridoru + zayıf an; yenilince **`+600` skor** ve anında deri değişimi hakkı).
+- **Saha Günlüğü & Koşu Sonu Özet Haritası (`FieldJournal.cs`):** `Tab`/`J` ile kalıcı JSON ansiklopedi; Game Over'da hayatta kalma süresi, tür kırılımları, boss durumu ve **`12×12` ısı haritalı 2D iz recap kartı**.
+- **Dinamik Ses Katmanları (`AudioSynth`):** Yağmur döngüsü, gündüz kuşları, gece cırcır böcekleri, uzak kurt uluması, dil tıslaması, zehir ısırığı, deri değişimi, boss kükremesi, yuva işareti ve yaklaşan yırtıcı gerilim kalp atışı.
 - **Kamera & Fizik:** `SnakeController` alt adım içinde (`120 Hz`) yüksekliği günceller; `ChaseCamera` hem hedef hem `SmoothDamp` sonrası ara noktaları kontrol ederek tepelerin altına girmez.
 - **İsteğe Bağlı Model Kancaları (`GameManager` Inspector):** `rabbitModelPrefab`, `deerModelPrefab`, `boarModelPrefab`, `goldenStagModelPrefab`, `frogModelPrefab`, `wolfModelPrefab`, `cougarModelPrefab`, `bearModelPrefab`.

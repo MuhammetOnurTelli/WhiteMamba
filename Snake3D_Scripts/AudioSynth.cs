@@ -17,6 +17,7 @@ namespace Snake3D
         private AudioSource sfx, hum, ambient, rainSource;
         private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, growlClip, playerHitClip, coilClip, swallowClip, thud, humClip, windClip;
         private AudioClip rainClip, tongueClip, venomClip, shedClip, howlClip, birdClip, cricketClip, heartbeatClip;
+        private AudioClip bossRoarClip, denPingClip, windEventClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
         private float lastTurn, swooshCooldown, alertCooldown, growlCooldown, coilCooldown;
         private float bioTimer = 5f, howlTimer = 22f, heartTimer = 0.8f;
@@ -235,6 +236,35 @@ namespace Snake3D
                 return Mathf.Clamp((b1 + b2) * 0.55f, -1f, 1f);
             });
 
+            // Kadim Sırt Ayısı kükremesi (boss uyarısı)
+            float brLp = 0f;
+            bossRoarClip = LoadOrMake("Audio/boss_roar", "BossRoar", 1.15f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                brLp += (w - brLp) * 0.12f;
+                float env = Mathf.Clamp01(t / 0.08f) * Mathf.Exp(-t * 1.65f);
+                float growl = Tone(Mathf.Lerp(82f, 44f, t / 1.15f), t) * 0.58f + brLp * (0.75f + 0.25f * Tone(19f, t)) * 0.95f;
+                return Mathf.Clamp(growl * env, -1f, 1f);
+            });
+
+            // Yuva işareti (sıcak çift nota yankı)
+            denPingClip = LoadOrMake("Audio/den_ping", "DenPing", 0.48f, t =>
+            {
+                float f = t < 0.16f ? 523.25f : 659.25f;
+                float local = t < 0.16f ? t : t - 0.16f;
+                return (Tone(f, t) * 0.35f + Tone(f * 2f, t) * 0.12f) * Mathf.Exp(-local * 7.5f);
+            });
+
+            // Dünya olayı uyarısı (derin uğultu)
+            float weLp = 0f;
+            windEventClip = LoadOrMake("Audio/world_event", "WorldEvent", 0.95f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                weLp += (w - weLp) * 0.06f;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.95f) * Mathf.PI);
+                return Mathf.Clamp((weLp * 0.85f + Tone(110f, t) * 0.22f) * env, -1f, 1f);
+            });
+
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.playOnAwake = false;
 
@@ -334,6 +364,24 @@ namespace Snake3D
             if (sfx == null || shedClip == null) return;
             sfx.pitch = 1f;
             sfx.PlayOneShot(shedClip, 0.85f);
+        }
+        public void BossRoar()
+        {
+            if (sfx == null || bossRoarClip == null) return;
+            sfx.pitch = Random.Range(0.92f, 1.02f);
+            sfx.PlayOneShot(bossRoarClip, 1.0f);
+        }
+        public void DenPing()
+        {
+            if (sfx == null || denPingClip == null) return;
+            sfx.pitch = 1f;
+            sfx.PlayOneShot(denPingClip, 0.72f);
+        }
+        public void WorldEventCue()
+        {
+            if (sfx == null || windEventClip == null) return;
+            sfx.pitch = Random.Range(0.94f, 1.06f);
+            sfx.PlayOneShot(windEventClip, 0.65f);
         }
         public void GameOver() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 

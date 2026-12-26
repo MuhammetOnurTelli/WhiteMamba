@@ -11,7 +11,7 @@ namespace Snake3D
     public class ArenaBuilder : MonoBehaviour
     {
         public float HalfSize { get; private set; }
-        public float WaterLevel { get { return TerrainField.WaterLevel; } }
+        public float WaterLevel { get { return TerrainField.WaterLevel + waterLevelOffset; } }
         public TerrainField Field { get; private set; }
         public Vector3[] CardinalLandmarks { get; private set; } = new Vector3[4];
         public Vector3[] HerdHotspots { get; private set; } = new Vector3[6];
@@ -30,6 +30,8 @@ namespace Snake3D
         private Material rockMat, boulderMat, cairnStoneMat;
         private Material barkMat, pineMat, leafMat, grassMat, bushMat, waterMat, shelterGlowMat;
         private Material activeTerrainMat;
+        private Transform waterPlaneTransform;
+        private float waterLevelOffset;
         private float baseTerrainSmoothness = 0.18f;
         private float rainWetness;
         private float waterScroll;
@@ -118,7 +120,8 @@ namespace Snake3D
             meshes.Add(mesh);
             var waterGo = new GameObject("WaterPlane");
             waterGo.transform.SetParent(transform, false);
-            waterGo.transform.localPosition = new Vector3(0f, TerrainField.WaterLevel, 0f);
+            waterGo.transform.localPosition = new Vector3(0f, TerrainField.WaterLevel + waterLevelOffset, 0f);
+            waterPlaneTransform = waterGo.transform;
             waterGo.AddComponent<MeshFilter>().sharedMesh = mesh;
             var wr = waterGo.AddComponent<MeshRenderer>();
             wr.sharedMaterial = waterMat;
@@ -243,14 +246,38 @@ namespace Snake3D
 
         public bool IsNearRockyShelter(Vector3 pos, float radius = 7.5f)
         {
-            float rSq = radius * radius;
+            return FindNearestRockyShelterIndex(pos, radius) >= 0;
+        }
+
+        public int FindNearestRockyShelterIndex(Vector3 pos, float maxRadius = 8.0f)
+        {
+            float bestSq = maxRadius * maxRadius;
+            int bestIdx = -1;
             for (int i = 0; i < RockyShelters.Length; i++)
             {
                 float dx = pos.x - RockyShelters[i].x;
                 float dz = pos.z - RockyShelters[i].z;
-                if (dx * dx + dz * dz <= rSq) return true;
+                float sq = dx * dx + dz * dz;
+                if (sq <= bestSq)
+                {
+                    bestSq = sq;
+                    bestIdx = i;
+                }
             }
-            return false;
+            return bestIdx;
+        }
+
+        /// <summary>Ağaç veya kayaların çevrelediği dar pusu koridorlarını algılar (sıfır-collider).</summary>
+        public bool IsInAmbushCorridor(Vector3 pos)
+        {
+            return spatialGrid.GetAvoidanceVector(pos, 5.6f).sqrMagnitude > 0.04f;
+        }
+
+        public void SetWaterLevelOffset(float offset)
+        {
+            waterLevelOffset = Mathf.Clamp(offset, -0.35f, 1.25f);
+            if (waterPlaneTransform != null)
+                waterPlaneTransform.localPosition = new Vector3(0f, TerrainField.WaterLevel + waterLevelOffset, 0f);
         }
 
         /// <summary>Sıfır-collider deterministik uzun çim/çalı gizlenme alanı sorgusu.</summary>

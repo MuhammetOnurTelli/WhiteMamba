@@ -89,7 +89,7 @@ namespace Snake3D
             return initialized && birds != null && birds.Length > 0 && birds[0] != null && birds[0].root != null;
         }
 
-        public void Tick(float dt, Vector3 focusPos)
+        public void Tick(float dt, Vector3 focusPos, Vector3 carcassPos = default(Vector3), bool hasCarcass = false)
         {
             if (!IsReady()) return;
 
@@ -101,12 +101,15 @@ namespace Snake3D
                 if (b == null || b.root == null) continue;
 
                 b.angle += b.angularSpeed * dt;
-                Vector3 center = b.guidesHerd ? herdCenter : focusPos;
+                bool circlingCarcass = hasCarcass && i >= HerdGuideCount && i < HerdGuideCount + 4;
+                Vector3 center = circlingCarcass ? carcassPos : (b.guidesHerd ? herdCenter : focusPos);
+                float orbitR = circlingCarcass ? (9.5f + (i - HerdGuideCount) * 1.8f) : b.orbitRadius;
+                float hOff = circlingCarcass ? (14.5f + (i - HerdGuideCount) * 1.6f) : b.heightOffset;
 
-                float px = center.x + Mathf.Cos(b.angle) * b.orbitRadius;
-                float pz = center.z + Mathf.Sin(b.angle) * b.orbitRadius;
+                float px = center.x + Mathf.Cos(b.angle) * orbitR;
+                float pz = center.z + Mathf.Sin(b.angle) * orbitR;
                 float groundY = arena != null ? arena.GetHeightAt(px, pz) : 0f;
-                float py = groundY + b.heightOffset + Mathf.Sin(b.angle * 2f + b.flapPhase) * 2.2f;
+                float py = groundY + hOff + Mathf.Sin(b.angle * 2f + b.flapPhase) * 2.2f;
 
                 Vector3 prevPos = b.root.position;
                 Vector3 nextPos = new Vector3(px, py, pz);

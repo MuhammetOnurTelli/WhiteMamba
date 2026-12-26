@@ -92,7 +92,10 @@ namespace Snake3D
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
         }
-        public float CurrentCaptureBonus { get { return StrikeActive ? strikeCaptureBonus : 0f; } }
+        public float CurrentCaptureBonus { get { return StrikeActive ? (strikeCaptureBonus + (DownhillMomentum ? 0.35f : 0f)) : 0f; } }
+        public float DescentRate { get; private set; }
+        public bool DownhillMomentum { get { return StrikeActive && DescentRate > 1.1f; } }
+        public bool InAmbushCorridor { get; private set; }
         public int Length { get { return activeCount + 1; } }
 
         private const float HeadHeight = 0.46f;
@@ -132,6 +135,7 @@ namespace Snake3D
         private float strikeCdTimer;
         private float strikeAnimTime;
         private float digestionGlow;
+        private float prevHeadGroundY;
         private Vector3 knockbackVel;
         private bool prevBoostInput;
         private bool exhausted;
@@ -194,6 +198,9 @@ namespace Snake3D
             strikeCdTimer = 0f;
             strikeAnimTime = 1f;
             digestionGlow = 0f;
+            DescentRate = 0f;
+            InAmbushCorridor = false;
+            prevHeadGroundY = 0f;
             Wetness = 0f;
             InvulnerableTimer = 0f;
             knockbackVel = Vector3.zero;
@@ -222,6 +229,7 @@ namespace Snake3D
             for (int i = 0; i < waves.Length; i++) { waves[i] = -10f; waveStrengths[i] = 0.45f; }
 
             float startY = arena != null ? arena.GetHeightAt(0f, -4f) : 0f;
+            prevHeadGroundY = startY;
             Vector3 start = new Vector3(0f, startY + HeadHeight, -4f);
             Head.position = start;
             Head.rotation = Quaternion.identity;
@@ -428,7 +436,7 @@ namespace Snake3D
         }
 
         /// <summary>Bir kare ilerletir. Çarpışma veya açlık tükenmesinde false döner.</summary>
-        public bool Tick(float dt, float turnInput, bool boostInput, float rainIntensity = 0f)
+        public bool Tick(float dt, float turnInput, bool boostInput, float rainIntensity = 0f, float heatMultiplier = 1f)
         {
             clock += dt;
             strikeAnimTime += dt;
@@ -488,8 +496,8 @@ namespace Snake3D
                 }
             }
 
-            // Açlık yavaşça azalır; atılma/boost sırasında biraz daha hızlı tükenir.
-            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f);
+            // Açlık yavaşça azalır; atılma/boost ve sıcak hava dalgasında biraz daha hızlı tükenir.
+            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f) * Mathf.Max(0.8f, heatMultiplier);
             Hunger = Mathf.Max(0f, Hunger - drain * dt);
             if (Hunger <= 0f)
             {
@@ -498,7 +506,7 @@ namespace Snake3D
             }
 
             float speed = Mathf.Min(maxSpeed, baseSpeed + speedPerSegment * (activeCount - startSegments));
-            if (StrikeActive) speed *= strikeMultiplier;
+            if (StrikeActive) speed *= strikeMultiplier * (DownhillMomentum ? 1.18f : 1f);
             else if (Boosting) speed *= boostMultiplier;
             if (InWater && !StrikeActive) speed *= 1.18f; // Hızlı ve kıvrak yüzme hareketi
             if (frenzyActive) speed *= 1.10f;
@@ -526,11 +534,15 @@ namespace Snake3D
             float headLift = Mathf.Sin(clock * 6f) * 0.025f + (StrikeActive ? 0.12f : 0f);
             UpdateWetness(dt, rainIntensity);
             InTallGrass = arena != null && arena.IsInTallGrass(Head.position);
-            if (InTallGrass && !Boosting && !StrikeActive)
-                StealthFactor = Mathf.MoveTowards(StealthFactor, 1f, dt * 1.45f);
+            InAmbushCorridor = arena != null && arena.IsInAmbushCorridor(Head.position);
+            if ((InTallGrass || InAmbushCorridor) && !Boosting && !StrikeActive)
+                StealthFactor = Mathf.MoveTowards(StealthFactor, 1f, dt * (InAmbushCorridor ? 1.8f : 1.45f));
             else
                 StealthFactor = Mathf.MoveTowards(StealthFactor, 0f, dt * 2.2f);
             float groundY = arena != null ? arena.GetHeightAt(Head.position.x, Head.position.z) : 0f;
+            float instantDescent = dt > 0.0001f ? (prevHeadGroundY - groundY) / dt : 0f;
+            DescentRate = Mathf.Lerp(DescentRate, instantDescent, 1f - Mathf.Exp(-7f * dt));
+            prevHeadGroundY = groundY;
             float effectiveY = InWater ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
             Vector3 groundNormal = InWater
                 ? Vector3.up

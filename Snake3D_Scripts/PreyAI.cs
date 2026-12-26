@@ -68,6 +68,8 @@ namespace Snake3D
         private Behavior state;
         private Vector3 moveDir;
         private Vector3 wanderTarget;
+        private Vector3 migrationGoal;
+        private float migrationTimer;
         private float stateTimer;
         private float clock;
         private float dustTimer;
@@ -339,6 +341,7 @@ namespace Snake3D
             IsDowned = false;
             IsEnvenomed = false;
             IsSleeping = false;
+            migrationTimer = 0f;
             venomProgress = 0f;
             venomRate = 0f;
             venomScentTimer = 0f;
@@ -383,6 +386,7 @@ namespace Snake3D
             IsDowned = false;
             IsEnvenomed = false;
             IsSleeping = false;
+            migrationTimer = 0f;
             venomProgress = 0f;
             venomRate = 0f;
             SetThermalHighlight(0f);
@@ -465,6 +469,13 @@ namespace Snake3D
         public void BeginPredatorSteal(Vector3 impulseDir)
         {
             BeginDownedCarcass(12f);
+        }
+
+        public void SetMigrationGoal(Vector3 dest, float duration)
+        {
+            migrationGoal = dest;
+            migrationTimer = Mathf.Max(0f, duration);
+            wanderTarget = dest;
         }
 
         public void ApplyVenom(float potency = 1f)
@@ -734,6 +745,15 @@ namespace Snake3D
                     IsSleeping = true;
                     speed = 0f;
                     desiredDir = moveDir;
+                }
+                else if (migrationTimer > 0f)
+                {
+                    migrationTimer -= dt;
+                    IsSleeping = false;
+                    Vector3 toMig = migrationGoal - transform.position;
+                    toMig.y = 0f;
+                    desiredDir = toMig.sqrMagnitude > 4f ? toMig.normalized : moveDir;
+                    speed = Spec.baseSpeed * 1.05f;
                 }
                 else
                 {

@@ -18,6 +18,12 @@ Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **1000×1000m** oynanabi
 - **Ekoloji Fraksiyon Matrisi & Boğma/Yutma Döngüsü (`EcologyRules`, `SnakeController`, `PreyAI`, `PredatorAI`)**:
   - **Kurt / Puma:** küçük/orta avları (`Tavşan`, `Nehir Kurbağası`, `Geyik`) aktif avlar, devirdiği avı `12 sn` leş (`Kill-Steal`, `+15` ekstra skor) olarak bırakır; **Ayı**'lara asla saldırmaz ve `18–20m` mesafede geri çekilir (`Yield`). Oyuncu zayıfsa veya av boğuyorsa kurtlar daha agresif pusu kurar.
   - **Boğma (`Constriction`) & Sindirim Şişkinliği (`Bolus`):** `Tavşan`/`Nehir Kurbağası`/leşler anında yutulurken, **Geyik (`1.35 sn`)**, **Altın Geyik (`1.65 sn`)** ve **Yaban Domuzu (`1.90 sn`)** için yılan avın etrafına sarılır (`Shift/Space`: sıkıştır, `A/D`: bırak). Yutma anında çene `49°` açılır ve `bolus` şişkinliği gövdeden yavaşça ilerler.
+- **Ana Yuva, Leş Çürümesi, Dünya Olayları, Bölge Bossu & Saha Günlüğü (`TerritoryDenSystem`, `EcosystemEvents`, `ApexBossAI`, `FieldJournal`)**:
+  - **Ana Yuva (`F`):** Kaya sığınağını sahiplen, fazla erzak depola (`0/6`), acil açlık/enerji yenile; korumasız bırakılırsa çakallar çalabilir.
+  - **Leş Çürümesi & Göç:** Taze → Talan Edilmiş → Kemik aşamaları, leş üzerinde dönen leşçil kuşlar (`SkyFlock`), yerdeki çakallar ve vadiden geçen **5'li geyik göç dalgaları**.
+  - **Dünya Olayları (`U`) & Dikey Taktikler:** Yoğun Sis, Şiddetli Rüzgar, **Ani Sel (`+0.92m` su seviyesi)**, Kurak Sıcak Dalgası ve yokuş aşağı **`1.40×` Yamaç Pusu** vuruşu.
+  - **Bölge Bossu:** **`KADİM SIRT AYISI — KAYA PENÇE`** (`4` zırh, kükreme/hücum/zayıf an fazları, **`+600` skor** ve deri değişimi ödülü).
+  - **Saha Günlüğü (`Tab`/`J`) & Özet Kartı:** Kalıcı JSON ansiklopedi + koşu sonu **`12×12` ısı haritalı 2D iz recap haritası**.
 - **Duyusal Avlanma, Gece/Gündüz, Hava Durumu, Deri Değişimi & Zehir (`EnvironmentManager`, `PostProcessSetup`, `ParticleFX`, `AudioSynth`)**:
   - **Termal / Engerek Görüşü (`Q`/`E`):** Sıcakkanlı avlar turuncu-kehribar, rakip yırtıcılar kızıl parlar; arazi soğuk mavi/mora döner. Her çatallı dil hareketi koku izlerini (`Scent Trails`) görünürleştirir.
   - **Tam Gün-Gece (`T`) & Dinamik Hava (`O`):** Yıldızlı gece gökyüzü, gece uyuyan avlar (`Rabbit`/`Deer`), yağmur damlaları, su halkaları, ıslanan zemin/pullar ve yağmurda silinen koku izleri.
@@ -48,7 +54,8 @@ Ayrıntılar: [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md) · Asset 
 | **Atılma (Strike) & Hızlanma** | `Shift` / `Space`, iki parmakla basma |
 | Kamera (Takip / Geniş Keşif) | `C` |
 | **Termal Görüş / Av Stili / Hava** | `Q/E` · `V` · `O` |
-| **Deri Değiştir (Kaya Sığınağı)** | `F` (seçim: `1–4`) |
+| **Deri Değiştir / Ana Yuva (Kaya Sığınağı)** | `F` (seçim: `1–4`) |
+| **Saha Günlüğü / Dünya Olayı** | `Tab`/`J` · `U` |
 | Gün Işığı Modu | `T` |
 | Yılan Derisi (`Beyaz Mamba`, `Zümrüt`, `Altın`, `Kara`) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |

@@ -60,6 +60,8 @@ namespace Snake3D
         private const float CycleDurationSeconds = 260f;
         private float weatherTimer = 78f;
         private float thermalOverride;
+        private float eventFogMult = 1f;
+        private float eventHeatTint;
         private bool initialized;
 
         public void Init(Light directionalSun)
@@ -121,6 +123,12 @@ namespace Snake3D
         public void SetThermalOverride(float amount)
         {
             thermalOverride = Mathf.Clamp01(amount);
+        }
+
+        public void SetWorldEventModifiers(float fogMultiplier, float heatShimmer)
+        {
+            eventFogMult = Mathf.Clamp(fogMultiplier, 1f, 3.0f);
+            eventHeatTint = Mathf.Clamp01(heatShimmer);
         }
 
         private void UpdateWeatherLabel()
@@ -275,10 +283,12 @@ namespace Snake3D
             Color goalFog = Color.Lerp(target.fogColor * 0.72f, target.fogColor * moodColor, Mathf.Lerp(0.25f, 1.0f, dayArc));
             goalFog = Color.Lerp(goalFog, rainFog, RainIntensity * 0.45f * (1f - NightFactor * 0.5f));
             goalFog = Color.Lerp(goalFog, nightFog, NightFactor * 0.85f);
+            if (eventHeatTint > 0.01f)
+                goalSun = Color.Lerp(goalSun, new Color(1.0f, 0.78f, 0.42f), eventHeatTint * 0.55f);
             if (thermalOverride > 0.001f)
                 goalFog = Color.Lerp(goalFog, new Color(0.06f, 0.08f, 0.24f), thermalOverride * 0.88f);
 
-            float fogMul = Mathf.Lerp(1.0f, 1.35f, NightFactor) * Mathf.Lerp(1.0f, 2.1f, FogBoost);
+            float fogMul = Mathf.Lerp(1.0f, 1.35f, NightFactor) * Mathf.Lerp(1.0f, 2.1f, FogBoost) * eventFogMult;
             float goalFogDensity = target.fogDensity * fogMul;
 
             float k = 1f - Mathf.Exp(-1.8f * dt);

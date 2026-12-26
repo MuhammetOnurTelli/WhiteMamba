@@ -49,6 +49,11 @@ namespace Snake3D
             preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab, onWaterRipple, frogPrefab, onVenomScent);
         }
 
+        public void SpawnMigrationWave(Vector3 start, Vector3 end)
+        {
+            if (preySpawner != null) preySpawner.SpawnMigrationWave(start, end);
+        }
+
         public void ResetFood()
         {
             if (preySpawner != null) preySpawner.ResetWildlife();
