@@ -21,7 +21,8 @@ Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **1000×1000m** oynanabi
 - **Yavru Yılanlar, Sürü Morali, Zemin Tutuşu, Fotoğraf Modu & Erişilebilirlik (`BroodSystem`, `HighlightReplay`, `GameSettings`)**:
   - **Yavrular (`B`):** Ana Yuva'da `3` yavruya kadar çıkarılabilir (yuvayı korurken hırsızlığı `%75` azaltır, eşlik modunda av işaretler). Kurt Alfası yenilirse sürü dağılır; **Ayı vs. Kurt/Puma** üçlü çatışmaları yaralanma ve kan/koku izi bırakır.
   - **Zemin Tutuşu & Tepe Pususu (`X`):** `Çamur`/`Kum`/`Kar` sürtünmesi ve kayalık sırtlarda bekleyip **`1.55×` atılma** pususu.
-  - **Fotoğraf Modu (`H`/`F2`) & Ayarlar (`G`/`F1`):** Serbest yörünge kamera, 3 zorluk ön ayarı, renk körü uyumlu termal paletler, yönlü altyazılar, `FOV`/`HUD` ölçeği, `90` karelik `HighlightReplay` halka tamponu ve **`Özeti Kopyala`** butonu.
+  - **Ayrık Servis Defteri, `6.` Av & Çift Boss (`RuntimeServices`, `Ibex`, `ApexBossAI`):** `Dağ Keçisi (Ibex)` yüksek kayalıklarda yaşar; **`Kaya Pençe`** (`+600`) sonrası **`2.` Boss `Kara Gölge` (Kaya Pitonu, `+750`)** uyanır.
+  - **Fotoğraf Modu (`H`/`F2`) & Ayarlar (`G`/`F1`):** Serbest yörünge kamera, 3 zorluk ön ayarı, renk körü uyumlu termal paletler, yönlü altyazılar, `FOV`/`HUD` ölçeği, Recap haritasında **`HighlightReplay` Ghost izi** ve **`JSON Özeti Kopyala`** butonu.
 - **Ana Yuva, Leş Çürümesi, Dünya Olayları, Bölge Bossu & Saha Günlüğü (`TerritoryDenSystem`, `EcosystemEvents`, `ApexBossAI`, `FieldJournal`)**:
   - **Ana Yuva (`F`):** Kaya sığınağını sahiplen, fazla erzak depola (`0/6`), acil açlık/enerji yenile; korumasız bırakılırsa çakallar çalabilir.
   - **Leş Çürümesi & Göç:** Taze → Talan Edilmiş → Kemik aşamaları, leş üzerinde dönen leşçil kuşlar (`SkyFlock`), yerdeki çakallar ve vadiden geçen **5'li geyik göç dalgaları**.

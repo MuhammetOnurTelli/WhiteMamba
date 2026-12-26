@@ -32,6 +32,7 @@ namespace Snake3D
         public GameObject boarModelPrefab;
         public GameObject goldenStagModelPrefab;
         public GameObject frogModelPrefab;
+        public GameObject ibexModelPrefab;
 
         [Header("İsteğe bağlı rakip yırtıcı modelleri (.fbx/.glb prefab)")]
         public GameObject wolfModelPrefab;
@@ -146,7 +147,7 @@ namespace Snake3D
             sound.Init();
 
             food = NewChild<FoodSpawner>("Wildlife");
-            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab, fx.WaterRipple, frogModelPrefab, pos => fx.PreyScent(pos, false, true), fx.InjuryDrop);
+            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab, fx.WaterRipple, frogModelPrefab, pos => fx.PreyScent(pos, false, true), fx.InjuryDrop, ibexModelPrefab);
 
             predators = NewChild<PredatorSpawner>("Predators");
             predators.Init(Arena, Snake, food.Spawner, fx.PreyDust, sound.PredatorGrowl, wolfModelPrefab, cougarModelPrefab, bearModelPrefab);
@@ -176,7 +177,7 @@ namespace Snake3D
                 {
                     sound.BossRoar();
                     if (Snake != null && Snake.Head != null)
-                        sound.PushSubtitle("Kadim Sırt Ayısı kükredi!", boss.Position, Snake.Head.position, Snake.Forward, 3.0f);
+                        sound.PushSubtitle(boss.ActiveName + " kükredi!", boss.Position, Snake.Head.position, Snake.Forward, 3.0f);
                 }
             }, fx.PreyDust);
 
@@ -204,8 +205,15 @@ namespace Snake3D
 
             NewChild<HudUI>("HUD").Init(this);
 
+            RuntimeServices.Register(Arena, Snake, env, sound, fx, journal, den, ecoEvents, boss, brood, replay);
+
             Restart();
             State = GameState.Ready;
+        }
+
+        private void OnDestroy()
+        {
+            RuntimeServices.Clear();
         }
 
         private T NewChild<T>(string childName) where T : Component
@@ -626,15 +634,25 @@ namespace Snake3D
                 }
             }
 
-            // Kadim Sırt Ayısı Boss aktivasyonu ve çatışması
+            // Çoklu Bölge Bossu aktivasyonu ve çatışması (1: Kaya Pençe, 2: Kara Gölge Kaya Pitonu)
             if (boss != null)
             {
-                if (!boss.Spawned && !boss.Defeated && (PreyHunted >= 5 || Score >= 350 || Snake.Length >= 14))
+                if (!boss.Spawned && !boss.AllBossesDefeated)
                 {
-                    boss.ActivateBoss();
-                    if (journal != null) journal.AddTimelineEvent("Boss Uyandı: Kaya Pençe");
-                    LastCatchLabel = "⚠ KADİM BOSS UYANDI: KAYA PENÇE!";
-                    LastCatchTimer = 3.2f;
+                    if (boss.BossesDefeatedThisRun == 0 && (PreyHunted >= 5 || Score >= 350 || Snake.Length >= 14))
+                    {
+                        boss.ActivateBoss(ApexBossAI.BossKind.RidgeBear);
+                        if (journal != null) journal.AddTimelineEvent("1. Boss: Kaya Pençe");
+                        LastCatchLabel = "⚠ KADİM BOSS UYANDI: KAYA PENÇE!";
+                        LastCatchTimer = 3.2f;
+                    }
+                    else if (boss.BossesDefeatedThisRun == 1 && (PreyHunted >= 10 || Score >= 900))
+                    {
+                        boss.ActivateBoss(ApexBossAI.BossKind.ColossalPython);
+                        if (journal != null) journal.AddTimelineEvent("2. Boss: Kara Gölge");
+                        LastCatchLabel = "⚠ 2. BOSS UYANDI: KARA GÖLGE (KAYA PİTONU)!";
+                        LastCatchTimer = 3.4f;
+                    }
                 }
                 if (boss.Spawned && !boss.Defeated)
                 {
@@ -652,7 +670,7 @@ namespace Snake3D
                         if (chase != null) { chase.Punch(20f); chase.Shake(0.42f, 0.34f); }
                         if (journal != null) journal.RecordBossEncounter(false);
                         if (!survived) { EndGame(DeathReason.Predator); return; }
-                        LastCatchLabel = "⚠ KAYA PENÇE DARBESİ! -4 SEGMENT";
+                        LastCatchLabel = "⚠ " + boss.ActiveName + " DARBESİ! -4 SEGMENT";
                         LastCatchTimer = 1.8f;
                     }
                     else if (bRes == 2)
@@ -669,7 +687,10 @@ namespace Snake3D
                     }
                     else if (bRes == 3)
                     {
-                        Score += 600;
+                        bool isSecond = boss.ActiveKind == ApexBossAI.BossKind.ColossalPython;
+                        int reward = isSecond ? 750 : 600;
+                        string shortName = isSecond ? "KARA GÖLGE" : "KAYA PENÇE";
+                        Score += reward;
                         if (Score > HighScore) { HighScore = Score; PlayerPrefs.SetInt(HighScoreKey, HighScore); }
                         Snake.AddSheddingProgress(1f);
                         if (sound != null) sound.ShedComplete();
@@ -677,9 +698,9 @@ namespace Snake3D
                         if (chase != null) { chase.Punch(24f); chase.Shake(0.48f, 0.42f); }
                         fx.Golden(boss.Position + Vector3.up * 1.6f);
                         if (ecoEvents != null) ecoEvents.SpawnCarcass(boss.Position, 1.35f);
-                        if (journal != null) { journal.RecordBossEncounter(true); journal.AddTimelineEvent("Boss Yenildi!"); }
-                        if (replay != null) replay.CommitHighlightIfBetter(600, "Kaya Pençe Zaferi!");
-                        LastCatchLabel = "★ KAYA PENÇE YENİLDİ! +600";
+                        if (journal != null) { journal.RecordBossEncounter(true); journal.AddTimelineEvent(shortName + " Yenildi!"); }
+                        if (replay != null) replay.CommitHighlightIfBetter(reward, shortName + " Zaferi!");
+                        LastCatchLabel = "★ " + shortName + " YENİLDİ! +" + reward;
                         LastCatchTimer = 3.8f;
                     }
                 }

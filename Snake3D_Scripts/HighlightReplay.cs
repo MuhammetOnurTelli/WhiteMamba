@@ -65,5 +65,11 @@ namespace Snake3D
             for (int i = 0; i < count; i++)
                 bestClip[i] = ring[(start + i) % Capacity];
         }
+
+        public ReplayFrame GetBestFrame(int index)
+        {
+            if (index < 0 || index >= BestCount) return default(ReplayFrame);
+            return bestClip[index];
+        }
     }
 }

@@ -10,7 +10,8 @@ namespace Snake3D
         Deer,
         Boar,
         GoldenStag,
-        RiverFrog
+        RiverFrog,
+        Ibex
     }
 
     public struct PreySpec
@@ -178,6 +179,9 @@ namespace Snake3D
                     case PreyArchetype.RiverFrog:
                         BuildFrog();
                         break;
+                    case PreyArchetype.Ibex:
+                        BuildIbex();
+                        break;
                 }
             }
 
@@ -307,6 +311,35 @@ namespace Snake3D
             legs[1] = MakeLeg("FR", new Vector3(0.22f * s, 0.12f * s, 0.20f * s), 0.08f * s, 0.12f * s, mainMat);
             legs[2] = MakeLeg("BL", new Vector3(-0.28f * s, 0.16f * s, -0.18f * s), 0.16f * s, 0.22f * s, accentMat);
             legs[3] = MakeLeg("BR", new Vector3(0.28f * s, 0.16f * s, -0.18f * s), 0.16f * s, 0.22f * s, accentMat);
+        }
+
+        private void BuildIbex()
+        {
+            legs = new Transform[4];
+            float s = Spec.scale;
+            // Çevik dağ keçisi: kaslı sırt gövdesi, sakal ve geriye kıvrılan uzun boynuzlar
+            VisualFactory.Part(PrimitiveType.Sphere, "Body", visualRoot, new Vector3(0f, 0.72f * s, 0f), new Vector3(0.58f * s, 0.56f * s, 1.18f * s), mainMat);
+            var neck = VisualFactory.Part(PrimitiveType.Cylinder, "Neck", visualRoot, new Vector3(0f, 1.04f * s, 0.44f * s), new Vector3(0.24f * s, 0.32f * s, 0.24f * s), mainMat);
+            neck.transform.localRotation = Quaternion.Euler(24f, 0f, 0f);
+            VisualFactory.Part(PrimitiveType.Sphere, "Head", visualRoot, new Vector3(0f, 1.28f * s, 0.66f * s), new Vector3(0.30f * s, 0.26f * s, 0.46f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Capsule, "Beard", visualRoot, new Vector3(0f, 1.08f * s, 0.78f * s), new Vector3(0.08f * s, 0.16f * s, 0.08f * s), darkMat);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                VisualFactory.Part(PrimitiveType.Sphere, "Eye", visualRoot, new Vector3(0.13f * side * s, 1.32f * s, 0.72f * s), Vector3.one * (0.06f * s), darkMat);
+                var hornBase = VisualFactory.Part(PrimitiveType.Cylinder, "HornBase", visualRoot,
+                    new Vector3(0.10f * side * s, 1.54f * s, 0.52f * s), new Vector3(0.06f * s, 0.28f * s, 0.06f * s), accentMat);
+                hornBase.transform.localRotation = Quaternion.Euler(-38f, 0f, -18f * side);
+                var hornTip = VisualFactory.Part(PrimitiveType.Cylinder, "HornTip", visualRoot,
+                    new Vector3(0.18f * side * s, 1.66f * s, 0.22f * s), new Vector3(0.045f * s, 0.28f * s, 0.045f * s), darkMat);
+                hornTip.transform.localRotation = Quaternion.Euler(-78f, 0f, -24f * side);
+            }
+
+            tail = VisualFactory.Part(PrimitiveType.Sphere, "Tail", visualRoot, new Vector3(0f, 0.80f * s, -0.60f * s), new Vector3(0.12f * s, 0.16f * s, 0.12f * s), darkMat).transform;
+            legs[0] = MakeLeg("FL", new Vector3(-0.18f * s, 0.36f * s, 0.36f * s), 0.11f * s, 0.38f * s, darkMat);
+            legs[1] = MakeLeg("FR", new Vector3(0.18f * s, 0.36f * s, 0.36f * s), 0.11f * s, 0.38f * s, darkMat);
+            legs[2] = MakeLeg("BL", new Vector3(-0.19f * s, 0.36f * s, -0.38f * s), 0.12f * s, 0.38f * s, darkMat);
+            legs[3] = MakeLeg("BR", new Vector3(0.19f * s, 0.36f * s, -0.38f * s), 0.12f * s, 0.38f * s, darkMat);
         }
 
         private Transform MakeLeg(string legName, Vector3 localPos, float width, float halfHeight, Material mat)
@@ -922,7 +955,9 @@ namespace Snake3D
                 ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 8.2f : 2.8f))) * (urgent ? 0.58f : 0.24f)
                 : (Archetype == PreyArchetype.Rabbit
                     ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 10.5f : 3.5f))) * (urgent ? 0.34f : 0.12f)
-                    : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f)));
+                    : (Archetype == PreyArchetype.Ibex
+                        ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 9.5f : 4.2f))) * (urgent ? 0.38f : 0.10f)
+                        : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f))));
             visualRoot.localPosition = new Vector3(0f, hop, 0f);
 
             // Gövde eğimi (kurbağa/tavşan sıçrama, geyik dörtnala, domuz saldırı eğimi) + panik yatışı + topallama
@@ -982,6 +1017,23 @@ namespace Snake3D
                     {
                         wanderTarget = candidate;
                         stateTimer = UnityEngine.Random.Range(2.0f, 4.5f);
+                        return;
+                    }
+                }
+            }
+
+            if (Archetype == PreyArchetype.Ibex)
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    Vector3 candidate = new Vector3(
+                        Mathf.Clamp(transform.position.x + UnityEngine.Random.Range(-34f, 34f), -range, range),
+                        0f,
+                        Mathf.Clamp(transform.position.z + UnityEngine.Random.Range(-34f, 34f), -range, range));
+                    if (arena.GetHeightAt(candidate.x, candidate.z) >= 2.2f && !arena.IsBlocked(candidate, 1.4f))
+                    {
+                        wanderTarget = candidate;
+                        stateTimer = UnityEngine.Random.Range(2.5f, 5.5f);
                         return;
                     }
                 }

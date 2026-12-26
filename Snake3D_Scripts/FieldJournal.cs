@@ -18,8 +18,8 @@ namespace Snake3D
         [Serializable]
         public class SaveData
         {
-            public bool[] preySeen = new bool[5];
-            public int[] preyKills = new int[5];
+            public bool[] preySeen = new bool[6];
+            public int[] preyKills = new int[6];
             public bool[] predSeen = new bool[3];
             public bool bossSeen;
             public int bossesDefeated;
@@ -67,8 +67,18 @@ namespace Snake3D
 
         private void EnsureArrays()
         {
-            if (Data.preySeen == null || Data.preySeen.Length < 5) Data.preySeen = new bool[5];
-            if (Data.preyKills == null || Data.preyKills.Length < 5) Data.preyKills = new int[5];
+            if (Data.preySeen == null || Data.preySeen.Length < 6)
+            {
+                var next = new bool[6];
+                if (Data.preySeen != null) Array.Copy(Data.preySeen, next, Mathf.Min(Data.preySeen.Length, 6));
+                Data.preySeen = next;
+            }
+            if (Data.preyKills == null || Data.preyKills.Length < 6)
+            {
+                var next = new int[6];
+                if (Data.preyKills != null) Array.Copy(Data.preyKills, next, Mathf.Min(Data.preyKills.Length, 6));
+                Data.preyKills = next;
+            }
             if (Data.predSeen == null || Data.predSeen.Length < 3) Data.predSeen = new bool[3];
             if (Data.biomeKills == null || Data.biomeKills.Length < 4) Data.biomeKills = new int[4];
         }
@@ -125,7 +135,8 @@ namespace Snake3D
 
         public void RecordPreyKill(PreyArchetype arch, bool scavenged, bool constricted, int biomeIndex, Vector3 worldPos, float halfSize)
         {
-            int idx = Mathf.Clamp((int)arch, 0, 4);
+            EnsureArrays();
+            int idx = Mathf.Clamp((int)arch, 0, 5);
             Data.preySeen[idx] = true;
             Data.preyKills[idx]++;
             if (biomeIndex >= 0 && biomeIndex < 4)
@@ -137,7 +148,7 @@ namespace Snake3D
             if (scavenged) KillsScavenged++;
             if (arch == PreyArchetype.Rabbit || arch == PreyArchetype.RiverFrog) KillsSmall++;
             else if (arch == PreyArchetype.Deer) KillsMid++;
-            else if (arch == PreyArchetype.Boar) KillsHeavy++;
+            else if (arch == PreyArchetype.Boar || arch == PreyArchetype.Ibex) KillsHeavy++;
             else if (arch == PreyArchetype.GoldenStag) KillsRare++;
 
             if (constricted && (idx + 1) > Data.largestConstrict)
@@ -177,10 +188,17 @@ namespace Snake3D
         public string BuildShareableSummary(int score, int preyCount, float distance, string bestHighlight)
         {
             int sec = Mathf.RoundToInt(RunDuration);
-            return "WhiteMamba | Skor:" + score + " | Süre:" + (sec / 60) + ":" + (sec % 60).ToString("00")
-                 + " | Boy:" + RunMaxLength + " | Av:" + preyCount + " (K:" + KillsSmall + "/O:" + KillsMid + "/B:" + KillsHeavy + "/N:" + KillsRare + "/L:" + KillsScavenged + ")"
-                 + " | Biyom(O/Ç/B/V):" + RunBiomeKills[0] + "/" + RunBiomeKills[1] + "/" + RunBiomeKills[2] + "/" + RunBiomeKills[3]
-                 + " | Mesafe:" + Mathf.RoundToInt(distance) + "m | Boss:" + BossStatusLabel + " | Öne Çıkan:" + bestHighlight;
+            string safeHi = string.IsNullOrEmpty(bestHighlight) ? "Yok" : bestHighlight.Replace("\"", "'");
+            string safeBoss = string.IsNullOrEmpty(BossStatusLabel) ? "Yok" : BossStatusLabel.Replace("\"", "'");
+            return "{\"game\":\"WhiteMamba\",\"score\":" + score
+                 + ",\"time\":\"" + (sec / 60) + ":" + (sec % 60).ToString("00") + "\""
+                 + ",\"maxLen\":" + RunMaxLength
+                 + ",\"prey\":" + preyCount
+                 + ",\"tiers\":[" + KillsSmall + "," + KillsMid + "," + KillsHeavy + "," + KillsRare + "," + KillsScavenged + "]"
+                 + ",\"biomes\":[" + RunBiomeKills[0] + "," + RunBiomeKills[1] + "," + RunBiomeKills[2] + "," + RunBiomeKills[3] + "]"
+                 + ",\"distance\":" + Mathf.RoundToInt(distance)
+                 + ",\"boss\":\"" + safeBoss + "\""
+                 + ",\"highlight\":\"" + safeHi + "\"}";
         }
 
         public void FinishRun(int finalLength)

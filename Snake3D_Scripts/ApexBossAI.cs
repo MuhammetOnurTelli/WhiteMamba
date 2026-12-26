@@ -11,9 +11,15 @@ namespace Snake3D
     public class ApexBossAI : MonoBehaviour
     {
         public enum Phase { IdlePatrol, RoarWindup, ChargeLane, ExhaustedPunish, Stagger }
+        public enum BossKind { RidgeBear, ColossalPython }
 
         public const string DisplayName = "KADİM SIRT AYISI — KAYA PENÇE";
         public const int MaxArmor = 4;
+
+        public BossKind ActiveKind { get; private set; } = BossKind.RidgeBear;
+        public string ActiveName { get { return ActiveKind == BossKind.ColossalPython ? "KADİM KAYA PİTONU — KARA GÖLGE" : DisplayName; } }
+        public int BossesDefeatedThisRun { get; private set; }
+        public bool AllBossesDefeated { get { return BossesDefeatedThisRun >= 2; } }
 
         public bool Spawned { get; private set; }
         public bool Defeated { get; private set; }
@@ -25,12 +31,16 @@ namespace Snake3D
 
         private ArenaBuilder arena;
         private Transform visualRoot;
+        private Transform bearRig;
+        private Transform pythonRig;
+        private Transform[] pythonSegs;
         private Transform[] legs;
         private Transform laneTelegraph;
         private Transform vulnRing;
-        private Material furMat, crestMat, darkMat, eyeMat, laneMat, vulnMat;
+        private Material furMat, crestMat, darkMat, eyeMat, laneMat, vulnMat, pythonBodyMat, pythonAccentMat;
 
         private Vector3 sanctuaryPos = new Vector3(-165f, 0f, 135f);
+        private Vector3 pythonSanctuaryPos = new Vector3(165f, 0f, 125f);
         private Vector3 moveDir = Vector3.forward;
         private Vector3 chargeDir = Vector3.forward;
         private float phaseTimer;
@@ -52,6 +62,9 @@ namespace Snake3D
                 float sx = Mathf.Clamp(-arena.HalfSize * 0.33f, -arena.HalfSize + 55f, arena.HalfSize - 55f);
                 float sz = Mathf.Clamp(arena.HalfSize * 0.27f, -arena.HalfSize + 55f, arena.HalfSize - 55f);
                 sanctuaryPos = new Vector3(sx, arena.GetHeightAt(sx, sz), sz);
+                float px = Mathf.Clamp(arena.HalfSize * 0.33f, -arena.HalfSize + 55f, arena.HalfSize - 55f);
+                float pz = Mathf.Clamp(arena.HalfSize * 0.25f, -arena.HalfSize + 55f, arena.HalfSize - 55f);
+                pythonSanctuaryPos = new Vector3(px, arena.GetHeightAt(px, pz), pz);
             }
 
             if (!built) BuildVisual();
@@ -70,26 +83,51 @@ namespace Snake3D
             eyeMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.32f, 0.06f), 2.4f, 0.96f, 0.1f);
             laneMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.14f, 0.10f), 1.8f, 0.4f, 0f);
             vulnMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.84f, 0.16f), 2.2f, 0.5f, 0f);
+            pythonBodyMat = VisualFactory.CreateMaterial(new Color(0.10f, 0.12f, 0.14f), 0.18f, 0.88f, 0.32f);
+            pythonAccentMat = VisualFactory.CreateMaterial(new Color(0.76f, 0.58f, 0.18f), 0.42f, 0.84f, 0.25f);
+
+            bearRig = new GameObject("BearRig").transform;
+            bearRig.SetParent(visualRoot, false);
 
             const float s = 2.25f;
-            VisualFactory.Part(PrimitiveType.Sphere, "Body", visualRoot, new Vector3(0f, 1.02f * s, -0.10f * s), new Vector3(1.18f * s, 1.04f * s, 1.68f * s), furMat);
-            VisualFactory.Part(PrimitiveType.Sphere, "StoneHump", visualRoot, new Vector3(0f, 1.44f * s, 0.36f * s), new Vector3(1.02f * s, 0.78f * s, 0.94f * s), crestMat);
-            VisualFactory.Part(PrimitiveType.Sphere, "Head", visualRoot, new Vector3(0f, 1.24f * s, 0.98f * s), new Vector3(0.72f * s, 0.64f * s, 0.72f * s), furMat);
-            VisualFactory.Part(PrimitiveType.Sphere, "Snout", visualRoot, new Vector3(0f, 1.12f * s, 1.38f * s), new Vector3(0.38f * s, 0.28f * s, 0.38f * s), crestMat);
-            VisualFactory.Part(PrimitiveType.Sphere, "Nose", visualRoot, new Vector3(0f, 1.18f * s, 1.56f * s), Vector3.one * (0.16f * s), darkMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Body", bearRig, new Vector3(0f, 1.02f * s, -0.10f * s), new Vector3(1.18f * s, 1.04f * s, 1.68f * s), furMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "StoneHump", bearRig, new Vector3(0f, 1.44f * s, 0.36f * s), new Vector3(1.02f * s, 0.78f * s, 0.94f * s), crestMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Head", bearRig, new Vector3(0f, 1.24f * s, 0.98f * s), new Vector3(0.72f * s, 0.64f * s, 0.72f * s), furMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Snout", bearRig, new Vector3(0f, 1.12f * s, 1.38f * s), new Vector3(0.38f * s, 0.28f * s, 0.38f * s), crestMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Nose", bearRig, new Vector3(0f, 1.18f * s, 1.56f * s), Vector3.one * (0.16f * s), darkMat);
 
             for (int side = -1; side <= 1; side += 2)
             {
-                VisualFactory.Part(PrimitiveType.Sphere, "Eye", visualRoot, new Vector3(0.24f * side * s, 1.34f * s, 1.22f * s), Vector3.one * (0.10f * s), eyeMat);
-                VisualFactory.Part(PrimitiveType.Cube, "ShoulderSpike", visualRoot, new Vector3(0.48f * side * s, 1.62f * s, 0.25f * s), new Vector3(0.28f * s, 0.52f * s, 0.32f * s), crestMat)
+                VisualFactory.Part(PrimitiveType.Sphere, "Eye", bearRig, new Vector3(0.24f * side * s, 1.34f * s, 1.22f * s), Vector3.one * (0.10f * s), eyeMat);
+                VisualFactory.Part(PrimitiveType.Cube, "ShoulderSpike", bearRig, new Vector3(0.48f * side * s, 1.62f * s, 0.25f * s), new Vector3(0.28f * s, 0.52f * s, 0.32f * s), crestMat)
                     .transform.localRotation = Quaternion.Euler(-18f, 0f, -24f * side);
             }
 
             legs = new Transform[4];
-            legs[0] = MakeLeg("FL", new Vector3(-0.44f * s, 0.44f * s, 0.48f * s), 0.30f * s, 0.48f * s, darkMat);
-            legs[1] = MakeLeg("FR", new Vector3(0.44f * s, 0.44f * s, 0.48f * s), 0.30f * s, 0.48f * s, darkMat);
-            legs[2] = MakeLeg("BL", new Vector3(-0.46f * s, 0.44f * s, -0.50f * s), 0.32f * s, 0.48f * s, darkMat);
-            legs[3] = MakeLeg("BR", new Vector3(0.46f * s, 0.44f * s, -0.50f * s), 0.32f * s, 0.48f * s, darkMat);
+            legs[0] = MakeLeg("FL", bearRig, new Vector3(-0.44f * s, 0.44f * s, 0.48f * s), 0.30f * s, 0.48f * s, darkMat);
+            legs[1] = MakeLeg("FR", bearRig, new Vector3(0.44f * s, 0.44f * s, 0.48f * s), 0.30f * s, 0.48f * s, darkMat);
+            legs[2] = MakeLeg("BL", bearRig, new Vector3(-0.46f * s, 0.44f * s, -0.50f * s), 0.32f * s, 0.48f * s, darkMat);
+            legs[3] = MakeLeg("BR", bearRig, new Vector3(0.46f * s, 0.44f * s, -0.50f * s), 0.32f * s, 0.48f * s, darkMat);
+
+            // 2. Boss: Kadim Kaya Pitonu (Kara Gölge)
+            pythonRig = new GameObject("PythonRig").transform;
+            pythonRig.SetParent(visualRoot, false);
+            VisualFactory.Part(PrimitiveType.Sphere, "PyHead", pythonRig, new Vector3(0f, 1.45f, 1.85f), new Vector3(1.85f, 1.25f, 2.55f), pythonBodyMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "PyHood", pythonRig, new Vector3(0f, 1.40f, 0.95f), new Vector3(2.85f, 1.10f, 1.55f), pythonAccentMat);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                VisualFactory.Part(PrimitiveType.Sphere, "PyEye", pythonRig, new Vector3(0.62f * side, 1.72f, 2.52f), Vector3.one * 0.28f, eyeMat);
+                VisualFactory.Part(PrimitiveType.Cylinder, "PyFang", pythonRig, new Vector3(0.42f * side, 0.92f, 2.75f), new Vector3(0.14f, 0.42f, 0.14f), crestMat);
+            }
+            pythonSegs = new Transform[5];
+            for (int i = 0; i < pythonSegs.Length; i++)
+            {
+                float sc = Mathf.Lerp(2.05f, 0.95f, i / 4f);
+                Material pm = (i % 2 == 0) ? pythonBodyMat : pythonAccentMat;
+                pythonSegs[i] = VisualFactory.Part(PrimitiveType.Sphere, "PySeg_" + i, pythonRig,
+                    new Vector3(0f, sc * 0.45f, -0.4f - i * 1.9f), new Vector3(sc, sc * 0.85f, sc * 1.35f), pm).transform;
+            }
+            pythonRig.gameObject.SetActive(false);
 
             // Hücum koridoru uyarısı
             var lane = VisualFactory.Part(PrimitiveType.Cube, "ChargeLane", transform, new Vector3(0f, 0.08f, 8.8f), new Vector3(3.8f, 0.04f, 16f), laneMat);
@@ -108,10 +146,10 @@ namespace Snake3D
             vulnRing.gameObject.SetActive(false);
         }
 
-        private Transform MakeLeg(string name, Vector3 pos, float w, float h, Material mat)
+        private Transform MakeLeg(string name, Transform parent, Vector3 pos, float w, float h, Material mat)
         {
             var pivot = new GameObject(name).transform;
-            pivot.SetParent(visualRoot, false);
+            pivot.SetParent(parent, false);
             pivot.localPosition = new Vector3(pos.x, pos.y + h * 0.55f, pos.z);
             VisualFactory.Part(PrimitiveType.Capsule, "Mesh", pivot, new Vector3(0f, -h * 0.55f, 0f), new Vector3(w, h, w), mat);
             return pivot;
@@ -122,22 +160,30 @@ namespace Snake3D
             Spawned = false;
             Defeated = false;
             Engaged = false;
+            ActiveKind = BossKind.RidgeBear;
+            BossesDefeatedThisRun = 0;
             ArmorBars = MaxArmor;
             CurrentPhase = Phase.IdlePatrol;
             phaseTimer = 0f;
             cooldownTimer = 1.5f;
             thermalLevel = 0f;
             transform.position = sanctuaryPos;
+            if (bearRig != null) bearRig.gameObject.SetActive(true);
+            if (pythonRig != null) pythonRig.gameObject.SetActive(false);
             gameObject.SetActive(false);
         }
 
-        public void ActivateBoss()
+        public void ActivateBoss(BossKind kind = BossKind.RidgeBear)
         {
-            if (Spawned || Defeated) return;
+            if (Spawned || AllBossesDefeated) return;
+            ActiveKind = kind;
             Spawned = true;
+            Defeated = false;
             ArmorBars = MaxArmor;
             CurrentPhase = Phase.IdlePatrol;
-            transform.position = sanctuaryPos;
+            transform.position = kind == BossKind.ColossalPython ? pythonSanctuaryPos : sanctuaryPos;
+            if (bearRig != null) bearRig.gameObject.SetActive(kind == BossKind.RidgeBear);
+            if (pythonRig != null) pythonRig.gameObject.SetActive(kind == BossKind.ColossalPython);
             gameObject.SetActive(true);
             if (onRoar != null) onRoar();
         }
@@ -148,6 +194,7 @@ namespace Snake3D
             ArmorBars--;
             if (ArmorBars <= 0)
             {
+                BossesDefeatedThisRun++;
                 Defeated = true;
                 Spawned = false;
                 Engaged = false;
@@ -166,8 +213,8 @@ namespace Snake3D
             float t = Mathf.Clamp01(amount);
             if (Mathf.Abs(t - thermalLevel) < 0.02f) return;
             thermalLevel = t;
-            Color heat = new Color(1.0f, 0.10f, 0.02f) * 3.1f;
-            Material[] mats = { furMat, crestMat };
+            Color heat = GameSettings.Current.GetPredatorThermalColor() * 1.15f;
+            Material[] mats = { furMat, crestMat, pythonBodyMat, pythonAccentMat };
             for (int i = 0; i < mats.Length; i++)
             {
                 if (mats[i] == null || !mats[i].HasProperty("_EmissionColor")) continue;
@@ -236,7 +283,7 @@ namespace Snake3D
                 case Phase.ChargeLane:
                     phaseTimer -= dt;
                     desired = chargeDir;
-                    speed = 14.5f;
+                    speed = ActiveKind == BossKind.ColossalPython ? 16.2f : 14.5f;
                     bodyY = Mathf.Abs(Mathf.Sin(clock * 14f)) * 0.35f;
                     bodyPitch = 10f;
                     if (onDust != null && Mathf.Repeat(clock, 0.14f) < dt)
@@ -297,7 +344,19 @@ namespace Snake3D
             visualRoot.localPosition = Vector3.Lerp(visualRoot.localPosition, new Vector3(0f, bodyY, 0f), 1f - Mathf.Exp(-9f * dt));
             visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(bodyPitch, 0f, 0f), 1f - Mathf.Exp(-9f * dt));
 
-            if (legs != null)
+            if (ActiveKind == BossKind.ColossalPython && pythonSegs != null)
+            {
+                float waveAmp = CurrentPhase == Phase.ExhaustedPunish ? 0.18f : 0.95f;
+                float waveFreq = CurrentPhase == Phase.ChargeLane ? 12f : 6.2f;
+                for (int i = 0; i < pythonSegs.Length; i++)
+                {
+                    if (pythonSegs[i] == null) continue;
+                    float sc = Mathf.Lerp(2.05f, 0.95f, i / 4f);
+                    float xOff = Mathf.Sin(clock * waveFreq - i * 1.15f) * waveAmp * (0.4f + i * 0.25f);
+                    pythonSegs[i].localPosition = new Vector3(xOff, sc * 0.45f, -0.4f - i * 1.9f);
+                }
+            }
+            else if (legs != null)
             {
                 float sf = speed > 10f ? 14f : 5.5f;
                 float sw = speed > 1f ? (speed > 10f ? 36f : 18f) : 3f;
@@ -330,7 +389,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] all = { furMat, crestMat, darkMat, eyeMat, laneMat, vulnMat };
+            Material[] all = { furMat, crestMat, darkMat, eyeMat, laneMat, vulnMat, pythonBodyMat, pythonAccentMat };
             foreach (var m in all) if (m != null) Destroy(m);
         }
     }

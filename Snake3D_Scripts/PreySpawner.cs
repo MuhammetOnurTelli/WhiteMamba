@@ -29,7 +29,7 @@ namespace Snake3D
             public Color color;
         }
 
-        public int activeTarget = 26;
+        public int activeTarget = 28;
         public float spawnMinRadius = 18f;
         public float spawnMaxRadius = 115f;
         public float recycleRadius = 148f;
@@ -54,8 +54,9 @@ namespace Snake3D
         private readonly List<PreyAI> deerPool = new List<PreyAI>();
         private readonly List<PreyAI> boarPool = new List<PreyAI>();
         private readonly List<PreyAI> frogPool = new List<PreyAI>();
+        private readonly List<PreyAI> ibexPool = new List<PreyAI>();
         private PreyAI goldenInstance;
-        private readonly List<PreyAI> activeList = new List<PreyAI>(32);
+        private readonly List<PreyAI> activeList = new List<PreyAI>(38);
 
         private float goldenTimer;
         private float refillTimer;
@@ -167,6 +168,28 @@ namespace Snake3D
             blipColor = new Color(0.24f, 0.92f, 0.90f)
         };
 
+        private static readonly PreySpec IbexSpec = new PreySpec
+        {
+            archetype = PreyArchetype.Ibex,
+            label = "Dağ Keçisi",
+            baseSpeed = 4.4f,
+            fleeSpeed = 9.0f,
+            detectRadius = 15.0f,
+            captureRadius = 0.94f,
+            turnRate = 6.2f,
+            scale = 1.08f,
+            score = 55,
+            growth = 3,
+            hungerRestore = 0.46f,
+            staminaRestore = 0.15f,
+            bonusBoostSeconds = 0f,
+            isGolden = false,
+            canCharge = false,
+            primaryColor = new Color(0.66f, 0.62f, 0.56f),
+            accentColor = new Color(0.32f, 0.28f, 0.24f),
+            blipColor = new Color(0.76f, 0.86f, 0.96f)
+        };
+
         public void Init(
             ArenaBuilder arenaRef,
             SnakeController snakeRef,
@@ -181,7 +204,8 @@ namespace Snake3D
             Action<Vector3> onWaterRipple = null,
             GameObject frogPrefab = null,
             Action<Vector3> onVenomScent = null,
-            Action<Vector3> onInjuryDrop = null)
+            Action<Vector3> onInjuryDrop = null,
+            GameObject ibexPrefab = null)
         {
             arena = arenaRef;
             snake = snakeRef;
@@ -197,6 +221,7 @@ namespace Snake3D
             Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
             Preallocate(boarPool, PreyArchetype.Boar, BoarSpec, 9, boarPrefab);
             Preallocate(frogPool, PreyArchetype.RiverFrog, RiverFrogSpec, 8, frogPrefab);
+            Preallocate(ibexPool, PreyArchetype.Ibex, IbexSpec, 6, ibexPrefab);
 
             goldenInstance = NewUnit("GoldenStag", PreyArchetype.GoldenStag, GoldenStagSpec, goldenStagPrefab);
             goldenInstance.Deactivate();
@@ -229,6 +254,7 @@ namespace Snake3D
             foreach (var p in deerPool) p.Deactivate();
             foreach (var p in boarPool) p.Deactivate();
             foreach (var p in frogPool) p.Deactivate();
+            foreach (var p in ibexPool) p.Deactivate();
             if (goldenInstance != null) goldenInstance.Deactivate();
 
             goldenTimer = UnityEngine.Random.Range(goldenDelay.x, goldenDelay.y);
@@ -456,6 +482,11 @@ namespace Snake3D
                 TrySpawnShoreFrog(closeToSnake);
                 return;
             }
+            if (roll < 0.28f)
+            {
+                TrySpawnRidgeIbex(closeToSnake);
+                return;
+            }
             if (nearHerd)
             {
                 // Sürü bölgesine yaklaşınca daha değerli geyik & yaban domuzu kümeleri doğar.
@@ -468,6 +499,32 @@ namespace Snake3D
                 if (roll < 0.50f) TrySpawnFrom(rabbitPool, closeToSnake);
                 else if (roll < 0.80f) TrySpawnFrom(deerPool, closeToSnake);
                 else TrySpawnFrom(boarPool, closeToSnake);
+            }
+        }
+
+        private void TrySpawnRidgeIbex(bool closeToSnake)
+        {
+            for (int i = 0; i < ibexPool.Count; i++)
+            {
+                if (ibexPool[i].Alive) continue;
+                float limit = arena.HalfSize - 26f;
+                Vector3 head = snake.Head.position;
+                for (int attempt = 0; attempt < 40; attempt++)
+                {
+                    float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float dist = UnityEngine.Random.Range(spawnMinRadius, spawnMaxRadius);
+                    Vector3 candidate = new Vector3(
+                        Mathf.Clamp(head.x + Mathf.Cos(ang) * dist, -limit, limit),
+                        0f,
+                        Mathf.Clamp(head.z + Mathf.Sin(ang) * dist, -limit, limit));
+                    float gy = arena.GetHeightAt(candidate.x, candidate.z);
+                    if (gy < 2.6f || arena.IsBlocked(candidate, 1.8f)) continue;
+                    ibexPool[i].Activate(arena, new Vector3(candidate.x, gy, candidate.z), 0f);
+                    activeList.Add(ibexPool[i]);
+                    return;
+                }
+                TrySpawnFrom(deerPool, closeToSnake);
+                return;
             }
         }
 

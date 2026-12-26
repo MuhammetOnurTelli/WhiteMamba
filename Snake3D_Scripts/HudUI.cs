@@ -189,7 +189,7 @@ namespace Snake3D
                           : game.Boss.IsVulnerable ? "★ ZAYIF AN — SALDIR!" : "BÖLGE BOSSU";
                 var bt = new GUIStyle(badgeStyle) { fontSize = 12 };
                 bt.normal.textColor = game.Boss.IsVulnerable ? new Color(1f, 0.88f, 0.24f) : new Color(1f, 0.34f, 0.26f);
-                GUI.Label(new Rect(bb.x, bb.y + 3, bb.width, 18), ApexBossAI.DisplayName + "  •  " + ph, bt);
+                GUI.Label(new Rect(bb.x, bb.y + 3, bb.width, 18), game.Boss.ActiveName + "  •  " + ph, bt);
                 float segW = (bb.width - 36f) / ApexBossAI.MaxArmor;
                 for (int bi = 0; bi < ApexBossAI.MaxArmor; bi++)
                 {
@@ -608,14 +608,16 @@ namespace Snake3D
             GUI.Label(new Rect(box.x, box.y + 22, box.width, 40), "SAHA GÜNLÜĞÜ / ANSİKLOPEDİ", hStyle);
 
             var d = game.Journal.Data;
-            string[] preyNames = { "Tavşan", "Geyik", "Yaban Domuzu", "Altın Geyik", "Nehir Kurbağası" };
+            string[] preyNames = { "Tavşan", "Geyik", "Yaban Domuzu", "Altın Geyik", "Nehir Kurbağası", "Dağ Keçisi (Sırt)" };
             string[] predNames = { "Kurt (Sürü)", "Puma (Pusu)", "Ayı (Bölge)" };
 
             GUI.Label(new Rect(box.x + 30, box.y + 72, 280, 22), "AV TÜRLERİ", badgeStyle);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
             {
-                string row = d.preySeen[i] ? (preyNames[i] + "  •  " + d.preyKills[i] + " av") : "??? (Keşfedilmedi)";
-                GUI.Label(new Rect(box.x + 36, box.y + 98 + i * 24, 280, 22), row, label);
+                bool seen = i < d.preySeen.Length && d.preySeen[i];
+                int kills = i < d.preyKills.Length ? d.preyKills[i] : 0;
+                string row = seen ? (preyNames[i] + "  •  " + kills + " av") : "??? (Keşfedilmedi)";
+                GUI.Label(new Rect(box.x + 36, box.y + 96 + i * 21, 280, 20), row, label);
             }
 
             GUI.Label(new Rect(box.x + 340, box.y + 72, 280, 22), "YIRTICILAR & BOSS", badgeStyle);
@@ -693,14 +695,33 @@ namespace Snake3D
                 float py = map.y + (-p.y * 0.5f + 0.5f) * map.height;
                 GUI.DrawTexture(new Rect(px - 2.5f, py - 2.5f, 5f, 5f), dotGold);
             }
-            GUI.Label(new Rect(map.x, map.y + 168, map.width, 18), "İZ & ISI HARİTASI", label);
-            if (GUI.Button(new Rect(box.x + 36, box.y + 292, 180, 34), copiedNoticeTimer > 0f ? copiedNoticeTimerText : "Özeti Kopyala", btnStyle))
+            if (game.Replay != null && game.Replay.BestCount > 0 && game.Arena != null && game.Arena.HalfSize > 1f)
+            {
+                float inv = 1f / game.Arena.HalfSize;
+                for (int i = 0; i < game.Replay.BestCount; i += 2)
+                {
+                    var rf = game.Replay.GetBestFrame(i);
+                    float gx = map.x + (Mathf.Clamp(rf.headPos.x * inv, -1f, 1f) * 0.5f + 0.5f) * map.width;
+                    float gy = map.y + (-Mathf.Clamp(rf.headPos.z * inv, -1f, 1f) * 0.5f + 0.5f) * map.height;
+                    GUI.DrawTexture(new Rect(gx - 2f, gy - 2f, 4f, 4f), dotShelter);
+                }
+            }
+            GUI.Label(new Rect(map.x, map.y + 168, map.width, 18), "İZ, ISI & GHOST REPLAY", label);
+            if (j.Timeline.Count > 0)
+            {
+                int start = Mathf.Max(0, j.Timeline.Count - 3);
+                string tl = "Zaman: ";
+                for (int ti = start; ti < j.Timeline.Count; ti++)
+                    tl += (ti > start ? "  •  " : "") + j.Timeline[ti];
+                GUI.Label(new Rect(box.x + 36, box.y + 258, 420, 26), tl, label);
+            }
+            if (GUI.Button(new Rect(box.x + 36, box.y + 292, 188, 34), copiedNoticeTimer > 0f ? copiedNoticeTimerText : "JSON Özeti Kopyala", btnStyle))
             {
                 GUIUtility.systemCopyBuffer = j.BuildShareableSummary(game.Score, game.PreyHunted, game.DistanceTraveled, hiTitle);
-                copiedNoticeTimerText = "Kopyalandı ✓";
+                copiedNoticeTimerText = "JSON Kopyalandı ✓";
                 copiedNoticeTimer = 2.0f;
             }
-            GUI.Label(new Rect(box.x + 228, box.y + 292, 430, 34), "Yeniden avlanmak için Space / Enter veya tıkla", subStyle);
+            GUI.Label(new Rect(box.x + 236, box.y + 292, 420, 34), "Yeniden avlanmak için Space / Enter veya tıkla", subStyle);
         }
 
         private void Row(Rect card, float yOffset, string key, string val)

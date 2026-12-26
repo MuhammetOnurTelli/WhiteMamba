@@ -37,6 +37,7 @@ namespace Snake3D
                 case PreyArchetype.GoldenStag:
                     return WildlifeFaction.MidPrey;
                 case PreyArchetype.Boar:
+                case PreyArchetype.Ibex:
                     return WildlifeFaction.HeavyPrey;
                 default:
                     return WildlifeFaction.SmallPrey;
@@ -58,10 +59,11 @@ namespace Snake3D
             }
         }
 
-        /// <summary>Kurt ve puma küçük/orta avları avlar; ayı küçük avları kışkırtılmadıkça görmezden gelir.</summary>
+        /// <summary>Kurt ve puma küçük/orta avları avlar; puma sırtlarda dağ keçisi de avlayabilir; ayı görmezden gelir.</summary>
         public static bool CanPredatorHuntPrey(PredatorArchetype pred, PreyArchetype prey)
         {
             if (pred == PredatorArchetype.Bear) return false;
+            if (pred == PredatorArchetype.Cougar && prey == PreyArchetype.Ibex) return true;
             return prey == PreyArchetype.Rabbit
                 || prey == PreyArchetype.RiverFrog
                 || prey == PreyArchetype.Deer;
@@ -116,6 +118,8 @@ namespace Snake3D
                     return 1.35f;
                 case PreyArchetype.GoldenStag:
                     return 1.65f;
+                case PreyArchetype.Ibex:
+                    return 1.72f;
                 case PreyArchetype.Boar:
                     return 1.90f;
                 default:
@@ -136,6 +140,8 @@ namespace Snake3D
                     return 0.74f;
                 case PreyArchetype.GoldenStag:
                     return 0.92f;
+                case PreyArchetype.Ibex:
+                    return 0.84f;
                 case PreyArchetype.Boar:
                     return 0.96f;
                 default:
