@@ -104,7 +104,10 @@ namespace Snake3D
         private Action<Vector3> onWaterRipple;
         private Action<Vector3> onVenomScent;
         private Action<Vector3> onInjuryDrop;
+        private Action<Vector3> onThermalPrint;
+        private Action<Vector3, bool> onVibration;
         private float rippleTimer;
+        private float printTimer;
 
         private bool built;
         private Material mainMat, accentMat, darkMat, haloMat, frogEyeMat;
@@ -119,7 +122,9 @@ namespace Snake3D
             Action<Vector3> leafCallback = null,
             Action<Vector3> waterRippleCallback = null,
             Action<Vector3> venomScentCallback = null,
-            Action<Vector3> injuryDropCallback = null)
+            Action<Vector3> injuryDropCallback = null,
+            Action<Vector3> thermalPrintCallback = null,
+            Action<Vector3, bool> vibrationCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
@@ -130,6 +135,8 @@ namespace Snake3D
             onWaterRipple = waterRippleCallback;
             onVenomScent = venomScentCallback;
             onInjuryDrop = injuryDropCallback;
+            onThermalPrint = thermalPrintCallback;
+            onVibration = vibrationCallback;
 
             if (built) return;
             built = true;
@@ -978,7 +985,7 @@ namespace Snake3D
                 halo.localScale = new Vector3(Spec.scale * (Spec.isGolden ? 1.8f : 1.25f) * pulse, 0.01f, Spec.scale * (Spec.isGolden ? 1.8f : 1.25f) * pulse);
             }
 
-            // Koşan avlar toz/ayak izi bırakır (takip hissi!)
+            // Koşan avlar toz/ayak izi ve çukur organ termal izleri + titreşim halkası bırakır
             if (urgent && onDust != null && speed > 4.5f && Archetype != PreyArchetype.RiverFrog)
             {
                 dustTimer -= dt;
@@ -986,6 +993,17 @@ namespace Snake3D
                 {
                     dustTimer = Archetype == PreyArchetype.Rabbit ? 0.22f : 0.16f;
                     onDust(transform.position);
+                    if (onVibration != null && Archetype != PreyArchetype.Rabbit)
+                        onVibration(transform.position, false);
+                }
+            }
+            if (speed > 2.2f && Archetype != PreyArchetype.RiverFrog && onThermalPrint != null)
+            {
+                printTimer -= dt;
+                if (printTimer <= 0f)
+                {
+                    printTimer = urgent ? 0.55f : 1.15f;
+                    onThermalPrint(transform.position);
                 }
             }
 

@@ -27,6 +27,7 @@
 | **Tepe/Kaya Pusu Konumu** | `X` |
 | **Fotoğraf / Gözlem Kamerası** | `H` / `F2` |
 | **Ayarlar & Erişilebilirlik** | `G` / `F1` |
+| **Yeraltı Tünelinden Geç (Kaya Sığınağı)** | `Z` |
 | Gün/Gece Döngüsü | `T` |
 | Hava Durumu (Açık / Sisli / Yağmurlu) | `O` |
 | Yılan Derisi (Zümrüt Engerek / Beyaz Mamba / Altın Piton / Kara Mamba) | `K` |
@@ -73,6 +74,8 @@
 - **Saha Günlüğü & Koşu Sonu Özet Haritası (`FieldJournal.cs`):** `Tab`/`J` ile kalıcı JSON ansiklopedi; Game Over'da hayatta kalma süresi, tür kırılımları, boss durumu ve **`12×12` ısı haritalı 2D iz recap kartı**.
 - **Yavrular & Sürü Morali (`BroodSystem.cs`, `PredatorSpawner.cs`):** Boy `>= 10` iken Ana Yuva'da **`B`** ile en fazla `3` yavru çıkarılır (koruma modunda çakal hırsızlığını `%75` yavaşlatır; eşlik modunda `45m` içindeki avları radara işaretler). Kurt sürüsünde **Alfa** geri püskürtülürse diğer kurtların morali düşer ve dağılırlar.
 - **Zemin Tutuşu, Tepe Pususu & Yaralanma:** `Çamur`/`Kum`/`Kar` hız ve dönüş yarıçapını etkiler; yüksek kaya kenarlarında **`X`** ile **Tepe Pususu** açılır (`Shift/Space` ile **`1.55×` atılma**). Yaralı av/yırtıcılar topallayıp kan/koku izi bırakır ve boğmadan bitirilebilir.
+- **Titreşim Algısı, Çukur Organı & Yeraltı Tünelleri (`SensorySenseSystem.cs`, `TunnelNetwork.cs`):** Koşan sürüler/avlar ve atılan yırtıcılar zeminde genişleyen titreşim halkaları (`VibPool=18`) yayar. **Termal Görüş (`Q`/`E`)** açıkken hareketli avların bıraktığı **sıcak ayak izleri** (`PrintPool=40`) görünür. Kaya sığınakları **`0↔1`** ve **`2↔3`** yeraltı tünelleriyle bağlanır (`Z`: mağara çıkışı `4 sn` pusu bonusu, ses boğma/yankı).
+- **Dallanan Mutasyonlar & Metabolizma:** Deri değişiminde takaslı 4 mutasyon (**Boğucu Kas Sarmalı**, **Hidrodinamik Pullar**, **Çukur Organ Hassasiyeti**, **Gelişmiş Zehir Bezi** — görsel deri/kalınlık farkıyla). Eski leş mide bulantısı yapar, sıcak/soğuk hava metabolik stres oluşturur (suya girmek/yuvada ısınmak iyileştirir).
 - **Ayrık Servis Kayıt Defteri & Çoklu Boss (`RuntimeServices.cs`, `ApexBossAI.cs`):** Tüm alt sistemler `RuntimeServices` üzerinden hot-reload güvenli şekilde paylaşılır. `6.` av türü **Dağ Keçisi (`Ibex`)** kayalık sırtlarda yaşar ve **Puma** tarafından da avlanabilir. İlk boss **`KADİM SIRT AYISI — KAYA PENÇE`** (`+600`) yenildikten sonra doğu ormanında **`2.` Boss `KADİM KAYA PİTONU — KARA GÖLGE`** (`+750`, kıvrımlı sürüngen boss) uyanır.
 - **Fotoğraf Modu, Highlight Replay & Erişilebilirlik (`ChaseCamera`, `HighlightReplay`, `GameSettings`):** **`H`/`F2`** serbest yörünge fotoğraf kamerası, **`G`/`F1`** zorluk ön ayarları (`Arcade Av` / `Vahşi Hayatta Kalma` / `Kabus Zirvesi`), renk körü uyumlu termal paletler, yönlü altyazılar, `FOV`/`HUD` ölçek ayarları, Recap haritasında **Ghost Replay** izi, zaman çizelgesi ve **`JSON Özeti Kopyala`** butonu.
 - **Dinamik Ses Katmanları (`AudioSynth`):** Yağmur döngüsü, su akıntısı, rüzgâr yaprak hışırtısı, gündüz kuşları, gece cırcır böcekleri, uzak kurt uluması, dil tıslaması, zehir ısırığı, deri değişimi, boss kükremesi, yuva işareti ve yaklaşan yırtıcı gerilim kalp atışı.

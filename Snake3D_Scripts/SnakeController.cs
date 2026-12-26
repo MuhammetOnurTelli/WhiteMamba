@@ -88,6 +88,19 @@ namespace Snake3D
         public int PerkStaminaLevel { get; private set; }
         public int PerkStealthLevel { get; private set; }
         public int PerkVenomLevel { get; private set; }
+        public int LastMutationTint { get; private set; }
+        public float NauseaTimer { get; private set; }
+        public float ThermalStress { get; private set; } // -1 soğuk .. +1 aşırı sıcak
+        public string MetabolicWarning
+        {
+            get
+            {
+                if (NauseaTimer > 0.1f) return "⚠ MİDE BULANTISI — SUYA GİR";
+                if (ThermalStress > 0.65f) return "☀ AŞIRI SICAK — SUYA GİR";
+                if (ThermalStress < -0.65f) return "❄ SOĞUK STRESİ — YUVADA ISIN";
+                return string.Empty;
+            }
+        }
         public float StrikeCooldownProgress
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
@@ -234,6 +247,9 @@ namespace Snake3D
             PerkStaminaLevel = 0;
             PerkStealthLevel = 0;
             PerkVenomLevel = 0;
+            LastMutationTint = 0;
+            NauseaTimer = 0f;
+            ThermalStress = 0f;
             PendingCapture = default(PreySpawner.CaptureResult);
             for (int i = 0; i < waves.Length; i++) { waves[i] = -10f; waveStrengths[i] = 0.45f; }
 
@@ -389,11 +405,44 @@ namespace Snake3D
             Hunger = Mathf.Max(Hunger, 0.85f);
             switch (chosenPerk)
             {
-                case SnakePerk.FasterConstriction: PerkConstrictionLevel++; break;
-                case SnakePerk.DeeperStamina: PerkStaminaLevel++; break;
-                case SnakePerk.StealthCamouflage: PerkStealthLevel++; break;
-                case SnakePerk.PotentVenom: PerkVenomLevel++; break;
+                case SnakePerk.FasterConstriction: PerkConstrictionLevel++; LastMutationTint = 2; break; // Boğucu Kas Sarmalı
+                case SnakePerk.DeeperStamina: PerkStaminaLevel++; LastMutationTint = 1; break;           // Hidrodinamik Pullar
+                case SnakePerk.StealthCamouflage: PerkStealthLevel++; LastMutationTint = 4; break;       // Çukur Organ Hassasiyeti
+                case SnakePerk.PotentVenom: PerkVenomLevel++; LastMutationTint = 3; break;               // Gelişmiş Zehir Bezi
             }
+        }
+
+        public void TriggerNausea(float seconds = 10f)
+        {
+            NauseaTimer = Mathf.Max(NauseaTimer, seconds);
+        }
+
+        public void TickMetabolism(float dt, bool inShelter, bool isNight, float rainIntensity, float heatEvent, string biomeKey)
+        {
+            if (NauseaTimer > 0f)
+                NauseaTimer = Mathf.Max(0f, NauseaTimer - dt * (InWater ? 3.2f : 1.0f));
+
+            float targetStress = 0f;
+            if (heatEvent > 0.15f || biomeKey == "desert") targetStress += heatEvent * 0.95f + (biomeKey == "desert" && !isNight ? 0.55f : 0f);
+            if ((isNight && rainIntensity > 0.35f) || biomeKey == "ice") targetStress -= 0.78f;
+            if (InWater && targetStress > 0f) targetStress = -0.15f; // Su serinletir
+            if (inShelter) targetStress *= 0.15f; // Kaya sığınağı sıcaklığı dengeler
+
+            ThermalStress = Mathf.MoveTowards(ThermalStress, Mathf.Clamp(targetStress, -1f, 1f), dt * 0.18f);
+        }
+
+        public void SetTunnelPosition(Vector3 pos, Vector3 fwd)
+        {
+            if (Head == null) return;
+            Head.position = pos;
+            if (fwd.sqrMagnitude > 0.001f)
+            {
+                Forward = fwd.normalized;
+                heading = Mathf.Atan2(Forward.x, Forward.z) * Mathf.Rad2Deg;
+                Head.rotation = Quaternion.LookRotation(Forward, Vector3.up);
+            }
+            RecordPath();
+            UpdateBody(0.016f);
         }
 
         public void TogglePerch()
@@ -517,7 +566,9 @@ namespace Snake3D
 
             if (ViperVisionActive)
             {
-                Stamina = Mathf.Max(0f, Stamina - 0.11f * staminaDrainScale * dt);
+                float pitRelief = Mathf.Pow(0.65f, PerkStealthLevel);
+                float venomTax = 1f + PerkVenomLevel * 0.15f;
+                Stamina = Mathf.Max(0f, Stamina - 0.11f * staminaDrainScale * pitRelief * venomTax * dt);
                 if (Stamina <= 0.02f) ViperVisionActive = false;
             }
 
@@ -549,7 +600,8 @@ namespace Snake3D
             }
 
             // Açlık yavaşça azalır; atılma/boost, sıcak hava ve zorluk ön ayarına göre ölçeklenir.
-            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f) * Mathf.Max(0.8f, heatMultiplier) * GameSettings.Current.HungerDrainMult;
+            float coldStaminaTax = ThermalStress < -0.60f ? 1.25f : 1f;
+            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f) * Mathf.Max(0.8f, heatMultiplier) * GameSettings.Current.HungerDrainMult * coldStaminaTax;
             Hunger = Mathf.Max(0f, Hunger - drain * dt);
             if (Hunger <= 0f)
             {
@@ -569,10 +621,12 @@ namespace Snake3D
             }
 
             float speed = Mathf.Min(maxSpeed, baseSpeed + speedPerSegment * (activeCount - startSegments));
+            if (PerkConstrictionLevel > 0) speed *= Mathf.Pow(0.94f, Mathf.Min(PerkConstrictionLevel, 3)); // Boğucu kas trade-off
+            if (NauseaTimer > 0.1f) speed *= 0.88f;
             if (StrikeActive) speed *= strikeMultiplier * (DownhillMomentum ? 1.18f : 1f) * (perchDropTimer > 0f ? 1.55f : 1f);
             else if (Boosting) speed *= boostMultiplier;
             speed *= surfSpeedMul;
-            if (InWater && !StrikeActive) speed *= 1.18f; // Hızlı ve kıvrak yüzme hareketi
+            if (InWater && !StrikeActive) speed *= 1.18f * (1f + PerkStaminaLevel * 0.28f); // Hidrodinamik yüzme bonusu
             if (frenzyActive) speed *= 1.10f;
             if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.22f; }
 
@@ -625,7 +679,7 @@ namespace Snake3D
 
             float invulnShimmer = InvulnerableTimer > 0f ? (Mathf.Sin(clock * 28f) * 0.5f + 0.5f) * 0.55f : 0f;
             float skinPulse = digestionGlow * 0.85f + invulnShimmer + (StrikeActive ? 0.65f : (frenzyActive ? 0.35f : (Boosting ? 0.22f : 0f)));
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse, Wetness, SheddingProgress * 0.85f);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse, Wetness, SheddingProgress * 0.85f, LastMutationTint);
             return alive;
         }
 
@@ -675,7 +729,7 @@ namespace Snake3D
             bool squeezing = boostInput && !exhausted && Stamina > 0.02f;
             Boosting = squeezing;
 
-            float perkSpeed = 1f + PerkConstrictionLevel * 0.32f;
+            float perkSpeed = (1f + PerkConstrictionLevel * 0.40f) * Mathf.Pow(0.92f, PerkStaminaLevel);
             float drainScale = Mathf.Pow(0.78f, PerkStaminaLevel);
             float baseRate = (1f / EcologyRules.GetConstrictionDuration(constrictTarget.Archetype)) * perkSpeed;
             if (squeezing)
@@ -841,7 +895,7 @@ namespace Snake3D
                     path,
                     newest,
                     displayLength,
-                    bodyDiameter * 0.47f,
+                    bodyDiameter * 0.47f * (1f + Mathf.Min(PerkConstrictionLevel, 3) * 0.08f),
                     clock,
                     waves,
                     arena,

@@ -23,6 +23,7 @@ namespace Snake3D
         private float shakeStrength, shakeTime;
         private bool topDown;
         public bool PhotoMode { get; private set; }
+        public float PhotoFovOffset { get; set; }
         private float photoYaw;
         private float photoPitch = 22f;
         private float photoDist = 8.5f;
@@ -180,7 +181,7 @@ namespace Snake3D
             transform.rotation = Quaternion.LookRotation(lookPoint - position) * Quaternion.Euler(0f, 0f, roll);
             float boostFov = snake.StrikeActive ? 13f : (snake.Boosting ? 7f : 0f);
             float k = 1f - Mathf.Exp(-8f * dt);
-            fov = Mathf.Lerp(fov, fieldOfView + boostFov, k);
+            fov = Mathf.Lerp(fov, fieldOfView + boostFov + (PhotoMode ? PhotoFovOffset : 0f), k);
             cam.fieldOfView = fov - punch * 0.28f;
         }
     }

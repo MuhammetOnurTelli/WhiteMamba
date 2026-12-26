@@ -19,9 +19,10 @@ namespace Snake3D
         private AudioSource sfx, hum, ambient, rainSource, waterCurrentSource;
         private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, growlClip, playerHitClip, coilClip, swallowClip, thud, humClip, windClip;
         private AudioClip rainClip, tongueClip, venomClip, shedClip, howlClip, birdClip, cricketClip, heartbeatClip;
-        private AudioClip bossRoarClip, denPingClip, windEventClip, waterCurrentClip, canopyRustleClip;
+        private AudioClip bossRoarClip, denPingClip, windEventClip, waterCurrentClip, canopyRustleClip, tunnelRumbleClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
         private float lastTurn, swooshCooldown, alertCooldown, growlCooldown, coilCooldown, rustleCooldown;
+        private bool caveMuffled;
         private float bioTimer = 5f, howlTimer = 22f, heartTimer = 0.8f;
 
         public void Init()
@@ -286,6 +287,16 @@ namespace Snake3D
                 return (w - crLp * 0.6f) * Mathf.Sin(Mathf.Clamp01(t / 0.65f) * Mathf.PI) * 0.32f;
             });
 
+            // Yeraltı mağara/tünel yankısı
+            float trLp = 0f;
+            tunnelRumbleClip = LoadOrMake("Audio/tunnel", "TunnelRumble", 1.25f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                trLp += (w - trLp) * 0.05f;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 1.25f) * Mathf.PI);
+                return Mathf.Clamp((Tone(54f, t) * 0.48f + trLp * 0.90f) * env, -1f, 1f);
+            });
+
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.playOnAwake = false;
 
@@ -411,6 +422,16 @@ namespace Snake3D
             sfx.pitch = Random.Range(0.94f, 1.06f);
             sfx.PlayOneShot(windEventClip, 0.65f);
         }
+        public void TunnelRumble()
+        {
+            if (sfx == null || tunnelRumbleClip == null) return;
+            sfx.pitch = 0.92f;
+            sfx.PlayOneShot(tunnelRumbleClip, 0.85f);
+        }
+        public void SetCaveMuffle(bool muffled)
+        {
+            caveMuffled = muffled;
+        }
         public void GameOver() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 
         public void ToggleMute()
@@ -456,10 +477,13 @@ namespace Snake3D
         {
             if (SubtitleTimer > 0f) SubtitleTimer = Mathf.Max(0f, SubtitleTimer - dt);
             if (rustleCooldown > 0f) rustleCooldown -= dt;
+            float muffle = caveMuffled ? 0.22f : 1.0f;
             if (rainSource != null)
-                rainSource.volume = Mathf.MoveTowards(rainSource.volume, Mathf.Clamp01(rainIntensity) * 0.34f, dt * 0.45f);
+                rainSource.volume = Mathf.MoveTowards(rainSource.volume, Mathf.Clamp01(rainIntensity) * 0.34f * muffle, dt * 0.45f);
             if (waterCurrentSource != null)
-                waterCurrentSource.volume = Mathf.MoveTowards(waterCurrentSource.volume, Mathf.Clamp01(waterNear) * 0.28f, dt * 0.6f);
+                waterCurrentSource.volume = Mathf.MoveTowards(waterCurrentSource.volume, Mathf.Clamp01(waterNear) * 0.28f * muffle, dt * 0.6f);
+            if (ambient != null)
+                ambient.volume = Mathf.MoveTowards(ambient.volume, 0.12f * muffle, dt * 0.6f);
             if (windStrength > 0.35f && rustleCooldown <= 0f && sfx != null && canopyRustleClip != null)
             {
                 rustleCooldown = 2.8f;

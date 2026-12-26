@@ -49,6 +49,8 @@ namespace Snake3D
         private Action<Vector3> waterRippleCallback;
         private Action<Vector3> venomScentCallback;
         private Action<Vector3> injuryDropCallback;
+        private Action<Vector3> thermalPrintCallback;
+        private Action<Vector3, bool> vibrationCallback;
 
         private readonly List<PreyAI> rabbitPool = new List<PreyAI>();
         private readonly List<PreyAI> deerPool = new List<PreyAI>();
@@ -205,7 +207,9 @@ namespace Snake3D
             GameObject frogPrefab = null,
             Action<Vector3> onVenomScent = null,
             Action<Vector3> onInjuryDrop = null,
-            GameObject ibexPrefab = null)
+            GameObject ibexPrefab = null,
+            Action<Vector3> onThermalPrint = null,
+            Action<Vector3, bool> onVibration = null)
         {
             arena = arenaRef;
             snake = snakeRef;
@@ -216,6 +220,8 @@ namespace Snake3D
             waterRippleCallback = onWaterRipple;
             venomScentCallback = onVenomScent;
             injuryDropCallback = onInjuryDrop;
+            thermalPrintCallback = onThermalPrint;
+            vibrationCallback = onVibration;
 
             Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 14, rabbitPrefab);
             Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
@@ -243,7 +249,7 @@ namespace Snake3D
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
             var ai = go.AddComponent<PreyAI>();
-            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback, waterRippleCallback, venomScentCallback, injuryDropCallback);
+            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback, waterRippleCallback, venomScentCallback, injuryDropCallback, thermalPrintCallback, vibrationCallback);
             return ai;
         }
 

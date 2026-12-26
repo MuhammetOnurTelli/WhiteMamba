@@ -64,6 +64,10 @@ namespace Snake3D
         public BroodSystem Brood { get { return brood; } }
         public HighlightReplay Replay { get { return replay; } }
         public AudioSynth Sound { get { return sound; } }
+        public SensorySenseSystem Sensory { get { return sensory; } }
+        public TunnelNetwork Tunnels { get { return tunnels; } }
+        public float PhotoExposureOffset { get; set; }
+        public ChaseCamera ChaseCam { get { return chase; } }
         public void CloseOverlayToPlay() { if (State == GameState.Settings || State == GameState.Journal) State = GameState.Playing; }
         public string LastCatchLabel { get; private set; }
         public float LastCatchTimer { get; private set; }
@@ -94,6 +98,8 @@ namespace Snake3D
         private FieldJournal journal;
         private BroodSystem brood;
         private HighlightReplay replay;
+        private SensorySenseSystem sensory;
+        private TunnelNetwork tunnels;
         private float comboTimer;
         private float overTime;
         private float hitstopTimer;
@@ -147,7 +153,13 @@ namespace Snake3D
             sound.Init();
 
             food = NewChild<FoodSpawner>("Wildlife");
-            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab, fx.WaterRipple, frogModelPrefab, pos => fx.PreyScent(pos, false, true), fx.InjuryDrop, ibexModelPrefab);
+            sensory = NewChild<SensorySenseSystem>("SensorySense");
+            sensory.Init(Arena);
+
+            tunnels = NewChild<TunnelNetwork>("TunnelNetwork");
+            tunnels.Init(Arena);
+
+            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab, fx.WaterRipple, frogModelPrefab, pos => fx.PreyScent(pos, false, true), fx.InjuryDrop, ibexModelPrefab, pos => sensory.EmitThermalFootprint(pos, 9f * (1f + Snake.PerkStealthLevel * 0.6f)), (pos, urgent) => sensory.EmitVibration(pos, urgent ? 13f : 7.5f, urgent, false));
 
             predators = NewChild<PredatorSpawner>("Predators");
             predators.Init(Arena, Snake, food.Spawner, fx.PreyDust, sound.PredatorGrowl, wolfModelPrefab, cougarModelPrefab, bearModelPrefab);
@@ -246,6 +258,10 @@ namespace Snake3D
             if (ecoEvents != null) ecoEvents.ResetEvents();
             if (boss != null) boss.ResetBoss();
             if (brood != null) brood.ResetBrood();
+            if (sensory != null) sensory.ResetAll();
+            if (tunnels != null) tunnels.ResetNetwork();
+            if (sound != null) sound.SetCaveMuffle(false);
+            PhotoExposureOffset = 0f;
             if (replay != null) replay.Reset();
             if (journal != null) journal.BeginRun();
             chase.Snap();
@@ -299,6 +315,17 @@ namespace Snake3D
             if (playing && InputReader.ViperVisionPressed()) Snake.ToggleViperVision();
             if (playing && InputReader.VenomModeTogglePressed()) Snake.ToggleHuntingStyle();
             if (playing && InputReader.PerchTogglePressed()) Snake.TogglePerch();
+            if (playing && InputReader.TunnelTransitPressed() && tunnels != null && !tunnels.InTunnel)
+            {
+                int shIdx = Arena != null ? Arena.FindNearestRockyShelterIndex(Snake.Head.position, 8.5f) : -1;
+                if (shIdx >= 0 && tunnels.TryBeginTransit(shIdx, Snake.Head.position))
+                {
+                    if (Snake.IsConstricting) Snake.AbortConstriction(true);
+                    if (sound != null) { sound.TunnelRumble(); sound.SetCaveMuffle(true); }
+                    LastCatchLabel = "YERALTI TÜNELİNE GİRİLDİ...";
+                    LastCatchTimer = 1.6f;
+                }
+            }
             if (playing && InputReader.BroodTogglePressed() && brood != null)
             {
                 bool atDen = den != null && den.HasClaimedDen && (Snake.Head.position - den.DenPosition).sqrMagnitude < 10f * 10f;
@@ -374,7 +401,9 @@ namespace Snake3D
                 if (ecoEvents != null) env.SetWorldEventModifiers(ecoEvents.EventFogMultiplier, ecoEvents.EventHeatFactor);
                 env.Tick(dt);
             }
-            if (postFx != null) postFx.Tick(dt, playing && Snake.Boosting, playing && Snake.StrikeActive, thermal, State == GameState.PhotoMode);
+            if (postFx != null) postFx.Tick(dt, playing && Snake.Boosting, playing && Snake.StrikeActive, thermal, State == GameState.PhotoMode, tunnels != null && tunnels.InTunnel, PhotoExposureOffset);
+            if (sensory != null && State != GameState.Paused && State != GameState.ChoosingPerk && State != GameState.Journal && State != GameState.Settings)
+                sensory.Tick(dt, thermal > 0.5f);
             if (State != GameState.Paused && State != GameState.ChoosingPerk && State != GameState.Journal && State != GameState.Settings && State != GameState.PhotoMode && fx != null && Snake != null && Snake.Head != null)
             {
                 float rainAmt = env != null ? env.RainIntensity : 0f;
@@ -421,6 +450,19 @@ namespace Snake3D
 
         private void Step(float dt)
         {
+            if (tunnels != null && tunnels.InTunnel)
+            {
+                bool justExited;
+                tunnels.Tick(dt, Snake, out justExited);
+                if (justExited)
+                {
+                    if (sound != null) sound.SetCaveMuffle(false);
+                    LastCatchLabel = "MAĞARADAN ÇIKTIN — PUSU HAZIR!";
+                    LastCatchTimer = 2.0f;
+                }
+                return;
+            }
+
             float rainAmt = env != null ? env.RainIntensity : 0f;
             float heatMul = ecoEvents != null ? (1f + ecoEvents.EventHeatFactor * 0.45f) : 1f;
             string bKey = Levels != null ? Levels.CurrentBiomeKey : "forest";
@@ -429,11 +471,16 @@ namespace Snake3D
                 EndGame(Snake.Starved ? DeathReason.Starved : DeathReason.Collision);
                 return;
             }
+            Snake.TickMetabolism(dt, NearRockyShelter, IsNight, rainAmt, ecoEvents != null ? ecoEvents.EventHeatFactor : 0f, bKey);
             if (Snake.Wetness > 0.35f && !Snake.InWater) fx.EmitWetTrail(Snake.TailPosition, dt);
             if (replay != null && journal != null)
                 replay.Record(dt, journal.RunDuration, Snake.Head.position, food.NearestFoodPosition, true);
 
-            if (journal != null) journal.RecordTrailSample(Snake.Head.position, Arena.HalfSize, dt, Snake.Length);
+            if (journal != null)
+            {
+                journal.RecordTrailSample(Snake.Head.position, Arena.HalfSize, dt, Snake.Length);
+                journal.UpdateDominance(den != null && den.HasClaimedDen, boss != null ? boss.BossesDefeatedThisRun : 0, brood != null ? brood.ActiveCount : 0, PreyHunted);
+            }
             if (brood != null)
                 brood.Tick(dt, Snake.Head.position, Snake.Forward, den != null ? den.DenPosition : Vector3.zero, den != null && den.HasClaimedDen, ActivePrey, ActivePredators, msg => { LastCatchLabel = msg; LastCatchTimer = 2.2f; });
             if (den != null)
@@ -449,11 +496,12 @@ namespace Snake3D
                 if (ecoEvents.TryConsumeCarcass(Snake.Head.position, 1.8f + Snake.headRadius, out cHunger, out cScore))
                 {
                     Snake.RestoreHunger(cHunger);
+                    if (cScore == 10) Snake.TriggerNausea(10f); // Eski/talan edilmiş leş mide bulantısı yapar!
                     Score += cScore;
                     Snake.PlayEatWave(0.45f);
                     if (sound != null) sound.Eat();
-                    LastCatchLabel = "LEŞ TÜKETİLDİ +" + cScore;
-                    LastCatchTimer = 1.5f;
+                    LastCatchLabel = cScore == 10 ? "ESKİ LEŞ — BULANTI! +" + cScore : "LEŞ TÜKETİLDİ +" + cScore;
+                    LastCatchTimer = 1.6f;
                 }
             }
 
@@ -491,6 +539,7 @@ namespace Snake3D
             if (Snake.JustStruck)
             {
                 fx.StrikeBurst(Snake.Head.position, Snake.Forward);
+                if (sensory != null) sensory.EmitVibration(Snake.Head.position, 10f, false, true);
                 if (!Snake.InWater) fx.GrassLeafBurst(Snake.Head.position);
                 if (sound != null) sound.Strike();
                 if (chase != null) chase.Punch(6.5f);
@@ -587,8 +636,18 @@ namespace Snake3D
                 {
                     var activePreds = predators.ActivePredators;
                     for (int pi = 0; pi < activePreds.Count; pi++)
-                        if (activePreds[pi].Active && activePreds[pi].IsDangerous)
+                    {
+                        if (!activePreds[pi].Active) continue;
+                        if (activePreds[pi].IsDangerous)
+                        {
                             journal.RecordPredatorEncounter(activePreds[pi].Archetype);
+                            if (sensory != null && activePreds[pi].CurrentState == PredatorAI.State.Pounce)
+                            {
+                                sensory.EmitVibration(activePreds[pi].Position, 14f, true, false);
+                                journal.RecordSensorySample(activePreds[pi].Position, Arena.HalfSize);
+                            }
+                        }
+                    }
                 }
                 if (hit.counterStrike)
                 {
@@ -731,7 +790,7 @@ namespace Snake3D
             if (ecoEvents != null && !wasScavenged && PreyHunted % 2 == 0)
                 ecoEvents.SpawnCarcass(capture.position, capture.archetype == PreyArchetype.Boar ? 1.25f : 0.9f);
 
-            bool ambush = Snake.AmbushReady && Snake.StrikeActive;
+            bool ambush = (Snake.AmbushReady || (tunnels != null && tunnels.ExitAmbushActive)) && Snake.StrikeActive;
             bool downhill = Snake.DownhillMomentum;
             int raw = capture.score * Combo + (wasScavenged ? 15 : 0);
             float mult = (ambush ? 1.35f : 1f) * (downhill ? 1.40f : 1f);

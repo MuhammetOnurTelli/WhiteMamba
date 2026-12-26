@@ -44,8 +44,10 @@ namespace Snake3D
         public readonly List<Vector2> TrailPoints = new List<Vector2>(MaxTrailPoints);
         public readonly List<Vector2> KillPoints = new List<Vector2>(MaxKillPoints);
         public readonly int[] Heatmap = new int[HeatmapGrid * HeatmapGrid];
+        public readonly int[] SensoryHeatmap = new int[HeatmapGrid * HeatmapGrid];
         public readonly int[] RunBiomeKills = new int[4];
         public readonly List<string> Timeline = new List<string>(8);
+        public int TerritoryDominancePercent { get; private set; }
 
         private float sampleTimer;
         private Vector2 lastSampleNorm;
@@ -104,7 +106,9 @@ namespace Snake3D
             KillPoints.Clear();
             Timeline.Clear();
             Array.Clear(Heatmap, 0, Heatmap.Length);
+            Array.Clear(SensoryHeatmap, 0, SensoryHeatmap.Length);
             Array.Clear(RunBiomeKills, 0, RunBiomeKills.Length);
+            TerritoryDominancePercent = 0;
             sampleTimer = 0f;
             lastSampleNorm = new Vector2(99f, 99f);
         }
@@ -178,6 +182,22 @@ namespace Snake3D
             }
         }
 
+        public void RecordSensorySample(Vector3 worldPos, float halfSize)
+        {
+            if (halfSize <= 1f) return;
+            float nx = Mathf.Clamp(worldPos.x / halfSize, -1f, 1f);
+            float nz = Mathf.Clamp(worldPos.z / halfSize, -1f, 1f);
+            int gx = Mathf.Clamp(Mathf.FloorToInt((nx * 0.5f + 0.5f) * HeatmapGrid), 0, HeatmapGrid - 1);
+            int gz = Mathf.Clamp(Mathf.FloorToInt((nz * 0.5f + 0.5f) * HeatmapGrid), 0, HeatmapGrid - 1);
+            SensoryHeatmap[gz * HeatmapGrid + gx]++;
+        }
+
+        public void UpdateDominance(bool hasDen, int bossesDefeated, int broodCount, int preyHunted)
+        {
+            int pct = (hasDen ? 20 : 0) + bossesDefeated * 25 + Mathf.Min(broodCount, 3) * 5 + Mathf.Min(preyHunted * 2, 15);
+            TerritoryDominancePercent = Mathf.Clamp(pct, 0, 100);
+        }
+
         public void AddTimelineEvent(string label)
         {
             if (Timeline.Count >= 6) return;
@@ -197,6 +217,7 @@ namespace Snake3D
                  + ",\"tiers\":[" + KillsSmall + "," + KillsMid + "," + KillsHeavy + "," + KillsRare + "," + KillsScavenged + "]"
                  + ",\"biomes\":[" + RunBiomeKills[0] + "," + RunBiomeKills[1] + "," + RunBiomeKills[2] + "," + RunBiomeKills[3] + "]"
                  + ",\"distance\":" + Mathf.RoundToInt(distance)
+                 + ",\"dominance\":" + TerritoryDominancePercent
                  + ",\"boss\":\"" + safeBoss + "\""
                  + ",\"highlight\":\"" + safeHi + "\"}";
         }

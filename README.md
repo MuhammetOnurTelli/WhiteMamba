@@ -21,6 +21,8 @@ Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **1000×1000m** oynanabi
 - **Yavru Yılanlar, Sürü Morali, Zemin Tutuşu, Fotoğraf Modu & Erişilebilirlik (`BroodSystem`, `HighlightReplay`, `GameSettings`)**:
   - **Yavrular (`B`):** Ana Yuva'da `3` yavruya kadar çıkarılabilir (yuvayı korurken hırsızlığı `%75` azaltır, eşlik modunda av işaretler). Kurt Alfası yenilirse sürü dağılır; **Ayı vs. Kurt/Puma** üçlü çatışmaları yaralanma ve kan/koku izi bırakır.
   - **Zemin Tutuşu & Tepe Pususu (`X`):** `Çamur`/`Kum`/`Kar` sürtünmesi ve kayalık sırtlarda bekleyip **`1.55×` atılma** pususu.
+  - **Titreşim Algısı, Çukur Organı & Yeraltı Tünelleri (`SensorySenseSystem`, `TunnelNetwork`, `Z`):** Koşan sürü/yırtıcı yer titreşim halkaları, Viper Vision'da sıcak ayak izleri ve kaya sığınaklarını bağlayan çift yönlü yeraltı tünelleri (`0↔1`, `2↔3`, mağara ses boğması ve çıkış pususu).
+  - **Dallanan Mutasyonlar & Metabolizma:** Görsel deri/kalınlık değişimli 4 takaslı mutasyon (`Boğucu Kas`, `Hidrodinamik Pullar`, `Çukur Organ`, `Zehir Bezi`) + mide bulantısı/ısı/soğuk stresi.
   - **Ayrık Servis Defteri, `6.` Av & Çift Boss (`RuntimeServices`, `Ibex`, `ApexBossAI`):** `Dağ Keçisi (Ibex)` yüksek kayalıklarda yaşar; **`Kaya Pençe`** (`+600`) sonrası **`2.` Boss `Kara Gölge` (Kaya Pitonu, `+750`)** uyanır.
   - **Fotoğraf Modu (`H`/`F2`) & Ayarlar (`G`/`F1`):** Serbest yörünge kamera, 3 zorluk ön ayarı, renk körü uyumlu termal paletler, yönlü altyazılar, `FOV`/`HUD` ölçeği, Recap haritasında **`HighlightReplay` Ghost izi** ve **`JSON Özeti Kopyala`** butonu.
 - **Ana Yuva, Leş Çürümesi, Dünya Olayları, Bölge Bossu & Saha Günlüğü (`TerritoryDenSystem`, `EcosystemEvents`, `ApexBossAI`, `FieldJournal`)**:
@@ -62,6 +64,7 @@ Ayrıntılar: [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md) · Asset 
 | **Deri Değiştir / Ana Yuva (Kaya Sığınağı)** | `F` (seçim: `1–4`) |
 | **Saha Günlüğü / Dünya Olayı** | `Tab`/`J` · `U` |
 | **Yavru / Tepe Pususu / Foto / Ayarlar** | `B` · `X` · `H`/`F2` · `G`/`F1` |
+| **Yeraltı Tünelinden Geç (Sığınak)** | `Z` |
 | Gün Işığı Modu | `T` |
 | Yılan Derisi (`Beyaz Mamba`, `Zümrüt`, `Altın`, `Kara`) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |

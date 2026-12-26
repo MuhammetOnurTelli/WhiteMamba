@@ -44,11 +44,13 @@ namespace Snake3D
             GameObject frogPrefab = null,
             Action<Vector3> onVenomScent = null,
             Action<Vector3> onInjuryDrop = null,
-            GameObject ibexPrefab = null)
+            GameObject ibexPrefab = null,
+            Action<Vector3> onThermalPrint = null,
+            Action<Vector3, bool> onVibration = null)
         {
             preySpawner = GetComponent<PreySpawner>();
             if (preySpawner == null) preySpawner = gameObject.AddComponent<PreySpawner>();
-            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab, onWaterRipple, frogPrefab, onVenomScent, onInjuryDrop, ibexPrefab);
+            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab, onWaterRipple, frogPrefab, onVenomScent, onInjuryDrop, ibexPrefab, onThermalPrint, onVibration);
         }
 
         public void SpawnMigrationWave(Vector3 start, Vector3 end)

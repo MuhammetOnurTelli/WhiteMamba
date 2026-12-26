@@ -84,8 +84,8 @@ namespace Snake3D
             }
         }
 
-        /// <summary>Boost, av çılgınlığı, sindirim nabzı, ıslak parlaklık ve deri değişimi öncesi matlaşma.</summary>
-        public static void UpdateDynamicPulse(Material mat, int index, float glowIntensity, float wetness = 0f, float dullness = 0f)
+        /// <summary>Boost, av çılgınlığı, sindirim nabzı, ıslak parlaklık, matlaşma ve evrim mutasyon yansıması.</summary>
+        public static void UpdateDynamicPulse(Material mat, int index, float glowIntensity, float wetness = 0f, float dullness = 0f, int mutationTint = 0)
         {
             if (mat == null) return;
             var p = Presets[Mathf.Abs(index) % Presets.Length];
@@ -96,7 +96,8 @@ namespace Snake3D
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
 
-            float targetSmooth = Mathf.Clamp01(Mathf.Lerp(p.smoothnessScale, 1.0f, wet) - dull * 0.38f);
+            float hydroBoost = mutationTint == 1 ? 0.12f : 0f;
+            float targetSmooth = Mathf.Clamp01(Mathf.Lerp(p.smoothnessScale, 1.0f, wet) + hydroBoost - dull * 0.38f);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", targetSmooth);
             if (mat.HasProperty("_GlossMapScale")) mat.SetFloat("_GlossMapScale", targetSmooth);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", Mathf.Lerp(p.metallic, Mathf.Max(p.metallic, 0.34f), wet) * (1f - dull * 0.5f));
@@ -108,8 +109,14 @@ namespace Snake3D
             if (index == 2) pulseColor = new Color(1.0f, 0.78f, 0.22f);
             else if (index == 3) pulseColor = new Color(0.72f, 0.28f, 0.42f);
 
+            Color mutSheen = Color.black;
+            if (mutationTint == 1) mutSheen = new Color(0.06f, 0.22f, 0.28f) * 0.45f;      // Hidrodinamik Pullar
+            else if (mutationTint == 2) mutSheen = new Color(0.26f, 0.16f, 0.05f) * 0.40f; // Boğucu Kas Sarmalı
+            else if (mutationTint == 3) mutSheen = new Color(0.08f, 0.30f, 0.06f) * 0.45f; // Zehir Bezi
+            else if (mutationTint == 4) mutSheen = new Color(0.10f, 0.14f, 0.32f) * 0.42f; // Çukur Organ
+
             Color wetSheen = new Color(0.06f, 0.14f, 0.18f) * (wet * 0.55f);
-            Color finalEmis = p.subtleEmission + pulseColor * Mathf.Clamp01(glowIntensity) * 0.45f + wetSheen;
+            Color finalEmis = p.subtleEmission + pulseColor * Mathf.Clamp01(glowIntensity) * 0.45f + wetSheen + mutSheen;
             if (finalEmis.maxColorComponent > 0.001f)
             {
                 mat.EnableKeyword("_EMISSION");

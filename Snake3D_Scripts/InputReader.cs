@@ -254,6 +254,16 @@ namespace Snake3D
 #endif
         }
 
+        public static bool TunnelTransitPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.zKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.Z);
+#endif
+        }
+
         public static float VerticalAxis()
         {
             float v = 0f;

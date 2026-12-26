@@ -91,9 +91,16 @@ namespace Snake3D
 
             if (game.State == GameState.PhotoMode)
             {
-                var pb = new Rect(w * 0.5f - 280, h - 48, 560, 30);
+                var pb = new Rect(w * 0.5f - 320, h - 78, 640, 62);
                 GUI.DrawTexture(pb, panelTex);
-                GUI.Label(pb, "FOTOĞRAF / GÖZLEM MODU  •  A/D: Döndür  •  W/S: Açı  •  Shift: Yakınlaş  •  H/F2: Çık", badgeStyle);
+                GUI.Label(new Rect(pb.x, pb.y + 4, pb.width, 22), "FOTOĞRAF / GÖZLEM MODU  •  A/D: Döndür  •  W/S: Açı  •  Shift: Yakınlaş  •  H/F2: Çık", badgeStyle);
+                if (game.ChaseCam != null)
+                {
+                    if (GUI.Button(new Rect(pb.x + 110, pb.y + 30, 92, 24), "FOV -", btnStyle)) game.ChaseCam.PhotoFovOffset = Mathf.Clamp(game.ChaseCam.PhotoFovOffset - 4f, -16f, 16f);
+                    if (GUI.Button(new Rect(pb.x + 210, pb.y + 30, 92, 24), "FOV +", btnStyle)) game.ChaseCam.PhotoFovOffset = Mathf.Clamp(game.ChaseCam.PhotoFovOffset + 4f, -16f, 16f);
+                    if (GUI.Button(new Rect(pb.x + 338, pb.y + 30, 96, 24), "Işık -", btnStyle)) game.PhotoExposureOffset = Mathf.Clamp(game.PhotoExposureOffset - 0.15f, -0.8f, 0.8f);
+                    if (GUI.Button(new Rect(pb.x + 442, pb.y + 30, 96, 24), "Işık +", btnStyle)) game.PhotoExposureOffset = Mathf.Clamp(game.PhotoExposureOffset + 0.15f, -0.8f, 0.8f);
+                }
                 GUI.matrix = old;
                 return;
             }
@@ -160,6 +167,20 @@ namespace Snake3D
             if (game.State == GameState.Playing && game.Snake.IsConstricting && game.Snake.ConstrictTarget != null)
             {
                 DrawConstrictionMeter(w, h);
+            }
+            else if (game.State == GameState.Playing && !string.IsNullOrEmpty(game.Snake.MetabolicWarning))
+            {
+                var mw = new Rect(w * 0.5f - 170, h - 88, 340, 28);
+                GUI.DrawTexture(mw, panelTex);
+                GUI.DrawTexture(new Rect(mw.x + 12, mw.y + 24, mw.width - 24, 2f), hungerLowTex);
+                GUI.Label(mw, game.Snake.MetabolicWarning, badgeStyle);
+            }
+            else if (game.State == GameState.Playing && game.NearRockyShelter)
+            {
+                var tr = new Rect(w * 0.5f - 205, h - 88, 410, 28);
+                GUI.DrawTexture(tr, panelTex);
+                GUI.DrawTexture(new Rect(tr.x + 12, tr.y + 24, tr.width - 24, 2f), dotShelter);
+                GUI.Label(tr, game.SheddingReady ? "[F] DERİ DEĞİŞTİR  •  [Z] YERALTI TÜNELİ" : "[F] ANA YUVA KUR  •  [Z] YERALTI TÜNELİ", badgeStyle);
             }
             else if (game.State == GameState.Playing && game.SheddingReady)
             {
@@ -314,6 +335,9 @@ namespace Snake3D
                 }
                 GUI.color = prevC;
             }
+
+            if (game.Sensory != null && game.Sensory.HasUrgentVibration)
+                DrawCompassBlip(game.Sensory.UrgentVibPos, fwd, cx, bar.y + 26, halfW, dotCarcass, 10f);
 
             // Bölge, ıslaklık, kademe ve koordinat rozeti
             string zone = game.Snake.InWater
@@ -526,13 +550,13 @@ namespace Snake3D
                 GUI.Label(new Rect(pBox.x, pBox.y + 24, pBox.width, 46), "DERİ DEĞİŞİMİ EVRİMİ", pTitle);
                 GUI.Label(new Rect(pBox.x + 24, pBox.y + 68, pBox.width - 48, 28), "Bir kalıcı özellik seç (1–4 veya tıkla):", subStyle);
 
-                if (GUI.Button(new Rect(pBox.x + 34, pBox.y + 108, 248, 56), "[1] Hızlı Boğma\n(+%32 sıkma hızı)", btnStyle))
+                if (GUI.Button(new Rect(pBox.x + 28, pBox.y + 108, 256, 58), "[1] Boğucu Kas Sarmalı\n(+%40 boğma, kalın | -%6 hız)", btnStyle))
                     game.SelectPerk(SnakePerk.FasterConstriction);
-                if (GUI.Button(new Rect(pBox.x + 298, pBox.y + 108, 248, 56), "[2] Derin Dayanıklılık\n(-%22 enerji tüketimi)", btnStyle))
+                if (GUI.Button(new Rect(pBox.x + 296, pBox.y + 108, 256, 58), "[2] Hidrodinamik Pullar\n(+%28 yüzme, -%22 enerji | -%8 boğma)", btnStyle))
                     game.SelectPerk(SnakePerk.DeeperStamina);
-                if (GUI.Button(new Rect(pBox.x + 34, pBox.y + 178, 248, 56), "[3] Gölge Kamuflaj\n(Daha küçük algılanma)", btnStyle))
+                if (GUI.Button(new Rect(pBox.x + 28, pBox.y + 178, 256, 58), "[3] Çukur Organ Hassasiyeti\n(-%35 termal, 1.6× iz | +gizlilik)", btnStyle))
                     game.SelectPerk(SnakePerk.StealthCamouflage);
-                if (GUI.Button(new Rect(pBox.x + 298, pBox.y + 178, 248, 56), "[4] Güçlü Zehir\n(+%45 zehir gücü)", btnStyle))
+                if (GUI.Button(new Rect(pBox.x + 296, pBox.y + 178, 256, 58), "[4] Gelişmiş Zehir Bezi\n(+%55 zehir | +%15 termal yük)", btnStyle))
                     game.SelectPerk(SnakePerk.PotentVenom);
                 return;
             }
@@ -657,6 +681,7 @@ namespace Snake3D
                          + "\nKüçük: " + j.KillsSmall + "  •  Orta: " + j.KillsMid + "  •  Büyük: " + j.KillsHeavy
                          + "\nNadir: " + j.KillsRare + "  •  Leş: " + j.KillsScavenged
                          + "\nBiyom (O/Ç/B/V): " + j.RunBiomeKills[0] + "/" + j.RunBiomeKills[1] + "/" + j.RunBiomeKills[2] + "/" + j.RunBiomeKills[3]
+                         + "  •  Hakimiyet: %" + j.TerritoryDominancePercent
                          + "\nBoss: " + j.BossStatusLabel + "  •  Öne Çıkan: " + hiTitle;
             GUI.Label(new Rect(box.x + 36, box.y + 82, 410, 178), stats, subStyle);
 
@@ -673,9 +698,13 @@ namespace Snake3D
                 for (int gx = 0; gx < FieldJournal.HeatmapGrid; gx++)
                 {
                     int val = j.Heatmap[gz * FieldJournal.HeatmapGrid + gx];
-                    if (val <= 0) continue;
+                    int sVal = j.SensoryHeatmap[gz * FieldJournal.HeatmapGrid + gx];
+                    if (val <= 0 && sVal <= 0) continue;
                     float t = Mathf.Clamp01((float)val / maxHeat);
-                    GUI.color = new Color(0.24f + t * 0.72f, 0.78f - t * 0.40f, 0.62f * (1f - t), 0.35f + t * 0.55f);
+                    if (sVal > 0 && val <= 0)
+                        GUI.color = new Color(1.0f, 0.34f, 0.20f, 0.45f);
+                    else
+                        GUI.color = new Color(0.24f + t * 0.72f, 0.78f - t * 0.40f, 0.62f * (1f - t), 0.35f + t * 0.55f);
                     GUI.DrawTexture(new Rect(map.x + gx * cell, map.y + (FieldJournal.HeatmapGrid - 1 - gz) * cell, cell, cell), dotWhite);
                 }
             }
