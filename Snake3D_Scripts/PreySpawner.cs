@@ -38,6 +38,7 @@ namespace Snake3D
         private ArenaBuilder arena;
         private SnakeController snake;
         private Action<Vector3> dustCallback;
+        private Action<Vector3, bool> scentCallback;
 
         private readonly List<PreyAI> rabbitPool = new List<PreyAI>();
         private readonly List<PreyAI> deerPool = new List<PreyAI>();
@@ -136,6 +137,7 @@ namespace Snake3D
             ArenaBuilder arenaRef,
             SnakeController snakeRef,
             Action<Vector3> onDust,
+            Action<Vector3, bool> onScent = null,
             GameObject rabbitPrefab = null,
             GameObject deerPrefab = null,
             GameObject boarPrefab = null,
@@ -144,6 +146,7 @@ namespace Snake3D
             arena = arenaRef;
             snake = snakeRef;
             dustCallback = onDust;
+            scentCallback = onScent;
 
             Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 14, rabbitPrefab);
             Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
@@ -169,7 +172,7 @@ namespace Snake3D
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
             var ai = go.AddComponent<PreyAI>();
-            ai.BuildVisual(type, spec, prefab, dustCallback);
+            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback);
             return ai;
         }
 

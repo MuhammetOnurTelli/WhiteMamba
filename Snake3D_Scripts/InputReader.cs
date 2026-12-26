@@ -113,5 +113,15 @@ namespace Snake3D
             return Input.GetKeyDown(KeyCode.C);
 #endif
         }
+
+        public static bool TimeOfDayTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.tKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.T);
+#endif
+        }
     }
 }

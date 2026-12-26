@@ -151,7 +151,7 @@ namespace Snake3D
             Row(card, 42, "EN İYİ", game.HighScore.ToString());
             Row(card, 66, "AVLANAN", game.PreyHunted.ToString());
             Row(card, 90, "UZUNLUK", game.Snake.Length.ToString());
-            Row(card, 114, "KOMBO", "x" + game.Combo);
+            Row(card, 114, game.FrenzyActive ? "ÇILGINLIK!" : "KOMBO", "x" + game.Combo);
 
             // Açlık çubuğu
             bool lowHunger = game.Snake.Hunger < 0.28f;
@@ -199,9 +199,9 @@ namespace Snake3D
             Vector3 hp = game.Snake.Head.position;
             string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + " • " + game.Levels.CurrentBiomeName) : "";
             string coords = Mathf.RoundToInt(hp.x) + ", " + Mathf.RoundToInt(hp.z);
-            var badge = new Rect(w * 0.5f - 200, 60, 400, 26);
+            var badge = new Rect(w * 0.5f - 235, 60, 470, 26);
             GUI.DrawTexture(badge, panelTex);
-            GUI.Label(badge, zone + (lvl.Length > 0 ? "  |  " + lvl : "") + "  (" + coords + ")", badgeStyle);
+            GUI.Label(badge, zone + "  •  " + game.TimeOfDayLabel + " (T)" + (lvl.Length > 0 ? "  |  " + lvl : "") + "  (" + coords + ")", badgeStyle);
         }
 
         private void DrawCompassBlip(Vector3 targetPos, Vector3 snakeFwd, float cx, float y, float halfW, Texture2D tex, float size)
@@ -314,7 +314,9 @@ namespace Snake3D
                     break;
                 case GameState.GameOver:
                     head = game.LastDeathReason == DeathReason.Starved ? "AÇLIKTAN TÜKENDİN" : "OYUN BİTTİ";
-                    sub = "Skor: " + game.Score + "   •   Avlanan: " + game.PreyHunted + "   •   En iyi: " + game.HighScore
+                    sub = "Skor: " + game.Score + "   •   Avlanan: " + game.PreyHunted
+                        + "   •   Mesafe: " + Mathf.RoundToInt(game.DistanceTraveled) + "m"
+                        + "   •   En iyi: " + game.HighScore
                         + "\nYeniden avlanmak için Space / Enter veya tıkla";
                     break;
             }

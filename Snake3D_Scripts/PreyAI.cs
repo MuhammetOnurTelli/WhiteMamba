@@ -59,19 +59,22 @@ namespace Snake3D
         private float stateTimer;
         private float clock;
         private float dustTimer;
+        private float scentTimer;
         private float lifetime;
         private float age;
         private float zigSign = 1f;
         private Action<Vector3> onDust;
+        private Action<Vector3, bool> onScent;
 
         private bool built;
         private Material mainMat, accentMat, darkMat, haloMat;
 
-        public void BuildVisual(PreyArchetype archetype, PreySpec spec, GameObject customPrefab, Action<Vector3> dustCallback)
+        public void BuildVisual(PreyArchetype archetype, PreySpec spec, GameObject customPrefab, Action<Vector3> dustCallback, Action<Vector3, bool> scentCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
             onDust = dustCallback;
+            onScent = scentCallback;
 
             if (built) return;
             built = true;
@@ -247,6 +250,7 @@ namespace Snake3D
             age = 0f;
             lifetime = maxLifetime;
             dustTimer = 0f;
+            scentTimer = 0f;
             zigSign = UnityEngine.Random.value < 0.5f ? -1f : 1f;
             PickWanderTarget();
             Alive = true;
@@ -445,6 +449,17 @@ namespace Snake3D
                 {
                     dustTimer = Archetype == PreyArchetype.Rabbit ? 0.22f : 0.16f;
                     onDust(transform.position);
+                }
+            }
+
+            // Orta/büyük/nadir avlar tepelerin ardından takip edilebilsin diye hafif koku izi bırakır.
+            if (urgent && onScent != null && Archetype != PreyArchetype.Rabbit)
+            {
+                scentTimer -= dt;
+                if (scentTimer <= 0f)
+                {
+                    scentTimer = Spec.isGolden ? 0.30f : 0.44f;
+                    onScent(transform.position, Spec.isGolden);
                 }
             }
         }

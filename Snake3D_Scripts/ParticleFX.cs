@@ -24,7 +24,7 @@ namespace Snake3D
         private readonly Bit[] bits = new Bit[BurstPool];
         private readonly Transform[] motes = new Transform[MoteCount];
         private readonly Vector3[] moteOffset = new Vector3[MoteCount];
-        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, moteMat;
+        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, moteMat;
         private ArenaBuilder arena;
         private int next;
         private float clock;
@@ -43,6 +43,7 @@ namespace Snake3D
             dustMat = VisualFactory.CreateMaterial(new Color(0.72f, 0.64f, 0.52f), 0.12f, 0.12f);
             strikeMat = VisualFactory.CreateMaterial(new Color(0.45f, 0.95f, 0.78f), 1.7f, 0.6f);
             waterSplashMat = VisualFactory.CreateMaterial(new Color(0.78f, 0.94f, 1.0f), 0.45f, 0.92f, 0.1f);
+            scentMat = VisualFactory.CreateMaterial(new Color(0.55f, 0.96f, 0.68f), 1.45f, 0.3f, 0f);
             moteMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.98f, 0.58f), 1.25f, 0.4f);
 
             for (int i = 0; i < BurstPool; i++)
@@ -149,6 +150,23 @@ namespace Snake3D
                 bit.t.localScale = Vector3.one * bit.size;
                 bit.t.gameObject.SetActive(true);
             }
+        }
+
+        public void PreyScent(Vector3 pos, bool rare)
+        {
+            if (!IsReady()) return;
+            Bit bit = bits[next];
+            next = (next + 1) % BurstPool;
+            if (bit == null || bit.t == null) return;
+            float gy = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
+            bit.velocity = new Vector3(Random.Range(-0.35f, 0.35f), Random.Range(0.75f, 1.25f), Random.Range(-0.35f, 0.35f));
+            bit.gravity = -0.15f;
+            bit.maxLife = bit.life = rare ? 2.5f : 1.9f;
+            bit.size = rare ? 0.22f : 0.16f;
+            bit.r.sharedMaterial = rare ? goldMat : scentMat;
+            bit.t.position = new Vector3(pos.x, gy + 0.55f, pos.z);
+            bit.t.localScale = Vector3.one * bit.size;
+            bit.t.gameObject.SetActive(true);
         }
 
         public void EmitWaterSplash(Vector3 pos, float dt)
@@ -275,7 +293,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, moteMat };
+            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, moteMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }

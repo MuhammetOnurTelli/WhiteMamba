@@ -4,8 +4,18 @@ using UnityEngine.Rendering;
 
 namespace Snake3D
 {
+    public enum LightingMode
+    {
+        AutoCycle,
+        GoldenHour,
+        Noon,
+        Dusk,
+        Dawn
+    }
+
     /// <summary>
-    /// Gerçek HDRI gökyüzü kutuları (Skybox/Panoramic), güneş ışığı, ortam yansıması (GI) ve sis yönetimi.
+    /// Gerçek HDRI gökyüzü kutuları (Skybox/Panoramic), yaşayan gün döngüsü (T tuşu ile değiştirilebilir),
+    /// güneş ışığı, ortam yansıması (GI) ve ufuk rengiyle uyumlu mesafe sisi yönetimi.
     /// </summary>
     public class EnvironmentManager : MonoBehaviour
     {
@@ -23,12 +33,17 @@ namespace Snake3D
             public Color fallbackHorizon;
         }
 
+        public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
+        public string CurrentTimeLabel { get; private set; } = "Altın Saat";
+
         private Light sun;
         private Material panoSkyMat;
         private Material fallbackSkyMat;
         private readonly Dictionary<string, Texture> skyCache = new Dictionary<string, Texture>();
 
         private Atmosphere target;
+        private float cyclePhase = 0.14f; // Altın Saat civarında başlar (0..1 = tam gün döngüsü)
+        private const float CycleDurationSeconds = 240f;
         private bool initialized;
 
         public void Init(Light directionalSun)
@@ -50,7 +65,6 @@ namespace Snake3D
             sun.shadowBias = 0.03f;
             sun.shadowNormalBias = 0.35f;
 
-            // Panoramik HDRI skybox materyali (Resources şablonu varsa build'de shader korunur)
             var skyTemplate = Resources.Load<Material>("SnakeSkyMat");
             var panoShader = Shader.Find("Skybox/Panoramic");
             if (skyTemplate != null) panoSkyMat = new Material(skyTemplate);
@@ -63,6 +77,41 @@ namespace Snake3D
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.sun = sun;
+        }
+
+        public void CycleLightingMode()
+        {
+            int next = ((int)Mode + 1) % 5;
+            Mode = (LightingMode)next;
+            UpdateTimeLabel();
+        }
+
+        private void UpdateTimeLabel()
+        {
+            float p = GetEffectivePhase();
+            if (Mode == LightingMode.GoldenHour) CurrentTimeLabel = "Altın Saat";
+            else if (Mode == LightingMode.Noon) CurrentTimeLabel = "Gün Ortası";
+            else if (Mode == LightingMode.Dusk) CurrentTimeLabel = "Alacakaranlık";
+            else if (Mode == LightingMode.Dawn) CurrentTimeLabel = "Şafak";
+            else
+            {
+                if (p < 0.25f) CurrentTimeLabel = "Şafak";
+                else if (p < 0.58f) CurrentTimeLabel = "Gün Ortası";
+                else if (p < 0.80f) CurrentTimeLabel = "Altın Saat";
+                else CurrentTimeLabel = "Alacakaranlık";
+            }
+        }
+
+        private float GetEffectivePhase()
+        {
+            switch (Mode)
+            {
+                case LightingMode.Dawn: return 0.08f;
+                case LightingMode.Noon: return 0.42f;
+                case LightingMode.GoldenHour: return 0.72f;
+                case LightingMode.Dusk: return 0.90f;
+                default: return cyclePhase;
+            }
         }
 
         public void Apply(Atmosphere atm, bool instant)
@@ -96,13 +145,17 @@ namespace Snake3D
 
             if (instant || !initialized)
             {
-                sun.transform.rotation = Quaternion.Euler(atm.sunEuler);
-                sun.color = atm.sunColor;
-                sun.intensity = atm.sunIntensity;
+                if (sun != null)
+                {
+                    sun.transform.rotation = Quaternion.Euler(atm.sunEuler);
+                    sun.color = atm.sunColor;
+                    sun.intensity = atm.sunIntensity;
+                }
                 RenderSettings.fogColor = atm.fogColor;
                 RenderSettings.fogDensity = atm.fogDensity;
                 if (RenderSettings.ambientMode != AmbientMode.Skybox)
                     RenderSettings.ambientLight = atm.ambientColor;
+                UpdateTimeLabel();
                 initialized = true;
             }
         }
@@ -124,14 +177,38 @@ namespace Snake3D
         public void Tick(float dt)
         {
             if (!initialized || sun == null) return;
-            float k = 1f - Mathf.Exp(-1.8f * dt);
-            sun.transform.rotation = Quaternion.Slerp(sun.transform.rotation, Quaternion.Euler(target.sunEuler), k);
-            sun.color = Color.Lerp(sun.color, target.sunColor, k);
-            sun.intensity = Mathf.Lerp(sun.intensity, target.sunIntensity, k);
-            RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, target.fogColor, k);
+
+            if (Mode == LightingMode.AutoCycle)
+                cyclePhase = Mathf.Repeat(cyclePhase + dt / CycleDurationSeconds, 1f);
+            UpdateTimeLabel();
+
+            float p = GetEffectivePhase();
+            // Güneş yayı: yumuşak şafak -> öğle -> altın saat -> alacakaranlık
+            float arc = Mathf.Sin(p * Mathf.PI);
+            float pitch = Mathf.Lerp(14f, 62f, arc);
+            float yawOffset = Mathf.Lerp(-48f, 48f, p);
+            Quaternion goalRot = Quaternion.Euler(pitch, target.sunEuler.y + yawOffset, 0f);
+
+            Color warmTint = new Color(1.0f, 0.72f, 0.44f);
+            Color noonTint = new Color(1.0f, 0.98f, 0.94f);
+            Color duskTint = new Color(0.95f, 0.50f, 0.36f);
+            Color moodColor = p < 0.5f
+                ? Color.Lerp(warmTint, noonTint, Mathf.Clamp01(p * 2f))
+                : Color.Lerp(noonTint, duskTint, Mathf.Clamp01((p - 0.5f) * 2f));
+
+            Color goalSun = Color.Lerp(target.sunColor, target.sunColor * moodColor, 0.58f);
+            float goalIntensity = target.sunIntensity * Mathf.Lerp(0.72f, 1.12f, arc);
+            float goalExposure = target.skyExposure * Mathf.Lerp(0.74f, 1.08f, arc);
+            Color goalFog = Color.Lerp(target.fogColor * 0.72f, target.fogColor * moodColor, Mathf.Lerp(0.25f, 1.0f, arc));
+
+            float k = 1f - Mathf.Exp(-1.6f * dt);
+            sun.transform.rotation = Quaternion.Slerp(sun.transform.rotation, goalRot, k);
+            sun.color = Color.Lerp(sun.color, goalSun, k);
+            sun.intensity = Mathf.Lerp(sun.intensity, goalIntensity, k);
+            RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, goalFog, k);
             RenderSettings.fogDensity = Mathf.Lerp(RenderSettings.fogDensity, target.fogDensity, k);
             if (panoSkyMat != null && RenderSettings.skybox == panoSkyMat && panoSkyMat.HasProperty("_Exposure"))
-                panoSkyMat.SetFloat("_Exposure", Mathf.Lerp(panoSkyMat.GetFloat("_Exposure"), target.skyExposure, k));
+                panoSkyMat.SetFloat("_Exposure", Mathf.Lerp(panoSkyMat.GetFloat("_Exposure"), goalExposure, k));
         }
 
         private void OnDestroy()

@@ -43,6 +43,9 @@ namespace Snake3D
         public int HighScore { get; private set; }
         public int Combo { get; private set; }
         public int PreyHunted { get; private set; }
+        public float DistanceTraveled { get; private set; }
+        public bool FrenzyActive { get { return Combo >= 4; } }
+        public string TimeOfDayLabel { get { return env != null ? env.CurrentTimeLabel : "Altın Saat"; } }
         public string LastCatchLabel { get; private set; }
         public float LastCatchTimer { get; private set; }
         public float BoundaryWarning { get; private set; }
@@ -63,6 +66,7 @@ namespace Snake3D
         private float overTime;
         private float hitstopTimer;
         private bool wasInWater;
+        private Vector3 lastHeadPos;
 
         public void TogglePause()
         {
@@ -91,7 +95,7 @@ namespace Snake3D
             fx.Init(Arena);
 
             food = NewChild<FoodSpawner>("Wildlife");
-            food.Init(Arena, Snake, fx.PreyDust, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
+            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
 
             Camera cam = Camera.main;
             if (cam == null)
@@ -133,6 +137,7 @@ namespace Snake3D
             Score = 0;
             Combo = 1;
             PreyHunted = 0;
+            DistanceTraveled = 0f;
             comboTimer = 0f;
             hitstopTimer = 0f;
             LastCatchTimer = 0f;
@@ -141,6 +146,8 @@ namespace Snake3D
             BoundaryWarning = 0f;
             wasInWater = false;
             Snake.ResetSnake();
+            Snake.SetFrenzy(false);
+            lastHeadPos = Snake.Head.position;
             food.ResetFood();
             chase.Snap();
             fx.Clear();
@@ -155,6 +162,7 @@ namespace Snake3D
             if (Snake == null || Arena == null || fx == null || Snake.Head == null) return;
 
             if (InputReader.CameraTogglePressed()) chase.Toggle();
+            if (InputReader.TimeOfDayTogglePressed() && env != null) env.CycleLightingMode();
             if (InputReader.MutePressed()) ToggleMute();
 
             bool playing = State == GameState.Playing;
@@ -234,6 +242,13 @@ namespace Snake3D
                 comboTimer -= dt;
                 if (comboTimer <= 0f) Combo = 1;
             }
+            Snake.SetFrenzy(FrenzyActive);
+
+            float stepDist = Vector2.Distance(
+                new Vector2(Snake.Head.position.x, Snake.Head.position.z),
+                new Vector2(lastHeadPos.x, lastHeadPos.z));
+            if (stepDist < 12f) DistanceTraveled += stepDist;
+            lastHeadPos = Snake.Head.position;
 
             PreySpawner.CaptureResult capture;
             food.TickHunt(dt, Snake.CurrentCaptureBonus, out capture);

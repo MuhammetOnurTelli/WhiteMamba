@@ -78,6 +78,7 @@ namespace Snake3D
         private float heading;
         private float clock;
         private float bonusBoostTime;
+        private bool frenzyActive;
         private float displayLength;
         private float targetMouthOpen;
         private float strikeTimer;
@@ -194,6 +195,11 @@ namespace Snake3D
             strikeCdTimer = 0f;
         }
 
+        public void SetFrenzy(bool active)
+        {
+            frenzyActive = active;
+        }
+
         /// <summary>Av yaklaşırken çenenin doğal biçimde açılması için en yakın av pozisyonunu bildirir.</summary>
         public void UpdateMouthForFood(Vector3 preyPos)
         {
@@ -243,7 +249,7 @@ namespace Snake3D
                 }
                 else
                 {
-                    Stamina = Mathf.Min(1f, Stamina + boostRegen * dt);
+                    Stamina = Mathf.Min(1f, Stamina + boostRegen * (frenzyActive ? 1.45f : 1f) * dt);
                 }
             }
 
@@ -260,6 +266,7 @@ namespace Snake3D
             if (StrikeActive) speed *= strikeMultiplier;
             else if (Boosting) speed *= boostMultiplier;
             if (InWater && !StrikeActive) speed *= 0.92f;
+            if (frenzyActive) speed *= 1.10f;
             if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.22f; }
 
             int steps = Mathf.Max(1, Mathf.CeilToInt(dt / MaxSubStep));
