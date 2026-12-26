@@ -9,12 +9,15 @@ Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **1000×1000m** oynanabi
   - Mesafeye göre **LOD0** (`28×28`, `<= 215m`), **LOD1** (`10×10`, `215..490m`), **culling** (`> 490m`), LOD çatlaklarını gizleyen alt etekler (`skirt`) ve kare başına max `3` yeni chunk üretimi.
   - Kare 0'da `SpatialGrid(10f)` içine kaydedilen **~540 ağaç** ve **~200 kaya**; çalı ve ot demetleriyle birlikte chunk bazında `Mesh.CombineMeshes` ile birleştirilmiş GPU-instanced görseller.
   - **Canlı Su Yüzeyi & Yüzme Mekaniği**: 128×128 prosedürel kayan dalga normal haritasıyla ışıldayan su yüzeyi; yılan derin göl ve nehirlerde batmadan **su yüzeyinde yüzer** (`InWater`).
-- **Yaban Hayatı AI & Uzak Sürü Odakları (`PreyAI`, `PreySpawner`, `FoodSpawner`)**:
-  - Oyuncu çevresinde streaming (`18m..115m`, `148m` ötesinde geri dönüşüm, aktif hedef `24`, havuz `35`): **Tavşan**, **Geyik**, **Yaban Domuzu** (aldatıcı `Charge` + `ZigZag`) ve nadir **Altın Geyik**.
+- **5 Türlü Yaban Hayatı AI & Uzak Sürü Odakları (`PreyAI`, `PreySpawner`, `FoodSpawner`)**:
+  - Oyuncu çevresinde streaming (`18m..115m`, `148m` ötesinde geri dönüşüm, aktif hedef `26`, havuz `44`): **Tavşan**, **Geyik** (uyarılma ölçeri + sürü uyumu), **Yaban Domuzu** (aldatıcı `Charge` + `ZigZag`), **Nehir Kurbağası** (su/kıyı kenarında doğar, `+0.35` anlık enerji/nem yenileme) ve nadir **Altın Geyik**.
   - Haritaya yayılmış **6 sürü odak noktası** (mor radar işaretleri); yaklaşıldığında daha değerli geyik ve yaban domuzu kümeleri doğar.
-- **Açlık, Atılma (Strike) & Sindirim Döngüsü (`SnakeController`, `GameManager`)**:
-  - Tek parça organik tüp gövde (`SnakeBodyMesh`) + 1024×1024 PBR engerek pul seti + açılır alt çeneli engerek başı (`SnakeHeadMesh`).
-  - `Shift`/`Space` ilk basışta **`Strike`** atılma hamlesi (`2.15×` hız, `0.28 sn`, `1.6 sn` bekleme, `+0.48m` yakalama menzili), `hitstop`, kamera sarsıntısı ve katmanlı foley sesler (`AudioSynth`).
+- **Rakip Süper Yırtıcılar (`PredatorAI`, `PredatorSpawner`)**:
+  - **Kurt (×3):** sürü halinde yanlardan sarma (`flanking`) ve küçük av çalma. **Puma (×2):** alçak pusu ve yüksek hızlı (`12.2 m/s`) atılma. **Ayı (×2):** sırt bölgesi koruyucu (`40m`) ve şaha kalkma uyarısı.
+  - **Adil Çatışma & Karşı Hamle (Counter-Strike):** Yırtıcı darbesi `3–4` segment kaybı, stamina düşüşü, geri tepme ve `1.8 sn` dokunulmazlık verir (yalnızca `Length <= 4` ise ölümcül). **`Strike` aktifken** Kurt veya Puma'ya kafa kafaya atılmak onu `5 sn` sersemletip püskürtür (**`+60` skor**).
+- **Gerçekçi Yılan Anatomisi, Islaklık & Sindirim Döngüsü (`SnakeController`, `SnakeHeadMesh`, `SnakeBodyMesh`, `SnakeSkin`)**:
+  - Zehir bezi yanaklı engerek başı, çene açılınca dikleşen **fildişi üst zehir dişleri**, çatallı dil, ince boyun → kaslı orta gövde → uzun kırbaç kuyruk profili ve 1024×1024 PBR engerek pul seti.
+  - Eğime/hıza duyarlı `concertina/serpentine` S-dalgası, suda/kıyıda **ıslak parlaklık** (`~ ISLAK` göstergesi, karada `~9 sn`'de kurur) ve `Shift`/`Space` **`Strike`** atılma hamlesi (`2.15×` hız, `0.28 sn`, `1.6 sn` bekleme, `+0.48m` yakalama menzili).
 - **Yön Farkındalığı & Tepe Korumalı Kamera (`HudUI`, `ChaseCamera`)**:
   - Koyu cam HUD, **Açlık/Enerji/Atılma** çubukları, üst yön pusulası (`K/D/G/B` + av & Altın Geyik), koordinat/bölge rozeti ve **165m Yerel Av Radarı** (nehir/göller, avlar, anıtlar ve 6 uzak sürü işareti).
   - `ChaseCamera` hem hedef hem `SmoothDamp` sonrası ara noktaları kontrol ederek tepelerin altına girmez.

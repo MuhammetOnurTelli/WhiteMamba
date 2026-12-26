@@ -9,7 +9,8 @@ namespace Snake3D
         Rabbit,
         Deer,
         Boar,
-        GoldenStag
+        GoldenStag,
+        RiverFrog
     }
 
     public struct PreySpec
@@ -25,6 +26,7 @@ namespace Snake3D
         public int score;
         public int growth;
         public float hungerRestore;
+        public float staminaRestore;
         public float bonusBoostSeconds;
         public bool isGolden;
         public bool canCharge;
@@ -45,6 +47,7 @@ namespace Snake3D
         public PreySpec Spec { get; private set; }
         public bool Alive { get; private set; }
         public bool Dying { get { return tumbleTimer > 0f; } }
+        public float Alertness { get; private set; }
         public Vector3 Position { get { return transform.position; } }
         public Vector3 Forward { get { return transform.forward; } }
 
@@ -75,9 +78,11 @@ namespace Snake3D
         private Action<Vector3, bool> onScent;
         private Action onAlert;
         private Action<Vector3> onLeafBurst;
+        private Action<Vector3> onWaterRipple;
+        private float rippleTimer;
 
         private bool built;
-        private Material mainMat, accentMat, darkMat, haloMat;
+        private Material mainMat, accentMat, darkMat, haloMat, frogEyeMat;
 
         public void BuildVisual(
             PreyArchetype archetype,
@@ -86,7 +91,8 @@ namespace Snake3D
             Action<Vector3> dustCallback,
             Action<Vector3, bool> scentCallback = null,
             Action alertCallback = null,
-            Action<Vector3> leafCallback = null)
+            Action<Vector3> leafCallback = null,
+            Action<Vector3> waterRippleCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
@@ -94,6 +100,7 @@ namespace Snake3D
             onScent = scentCallback;
             onAlert = alertCallback;
             onLeafBurst = leafCallback;
+            onWaterRipple = waterRippleCallback;
 
             if (built) return;
             built = true;
@@ -138,6 +145,9 @@ namespace Snake3D
                     case PreyArchetype.Deer:
                     case PreyArchetype.GoldenStag:
                         BuildDeer(archetype == PreyArchetype.GoldenStag);
+                        break;
+                    case PreyArchetype.RiverFrog:
+                        BuildFrog();
                         break;
                 }
             }
@@ -248,6 +258,28 @@ namespace Snake3D
             legs[3] = MakeLeg("BR", new Vector3(0.21f * s, 0.42f * s, -0.44f * s), 0.11f * s, 0.46f * s, stag ? mainMat : darkMat);
         }
 
+        private void BuildFrog()
+        {
+            legs = new Transform[4];
+            float s = Spec.scale;
+            // Basık amfibi gövde, açık renk karın ve iri arka sıçrama bacakları
+            VisualFactory.Part(PrimitiveType.Sphere, "Body", visualRoot, new Vector3(0f, 0.22f * s, 0f), new Vector3(0.56f * s, 0.30f * s, 0.64f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Belly", visualRoot, new Vector3(0f, 0.14f * s, 0.06f * s), new Vector3(0.46f * s, 0.18f * s, 0.54f * s), accentMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Head", visualRoot, new Vector3(0f, 0.28f * s, 0.34f * s), new Vector3(0.48f * s, 0.24f * s, 0.36f * s), mainMat);
+
+            frogEyeMat = VisualFactory.CreateMaterial(new Color(0.98f, 0.82f, 0.14f), 0.2f, 0.96f, 0.1f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                VisualFactory.Part(PrimitiveType.Sphere, "EyeSocket", visualRoot, new Vector3(0.18f * side * s, 0.40f * s, 0.38f * s), Vector3.one * (0.14f * s), frogEyeMat);
+                VisualFactory.Part(PrimitiveType.Sphere, "Pupil", visualRoot, new Vector3(0.20f * side * s, 0.42f * s, 0.43f * s), new Vector3(0.06f * s, 0.04f * s, 0.05f * s), darkMat);
+            }
+
+            legs[0] = MakeLeg("FL", new Vector3(-0.22f * s, 0.12f * s, 0.20f * s), 0.08f * s, 0.12f * s, mainMat);
+            legs[1] = MakeLeg("FR", new Vector3(0.22f * s, 0.12f * s, 0.20f * s), 0.08f * s, 0.12f * s, mainMat);
+            legs[2] = MakeLeg("BL", new Vector3(-0.28f * s, 0.16f * s, -0.18f * s), 0.16f * s, 0.22f * s, accentMat);
+            legs[3] = MakeLeg("BR", new Vector3(0.28f * s, 0.16f * s, -0.18f * s), 0.16f * s, 0.22f * s, accentMat);
+        }
+
         private Transform MakeLeg(string legName, Vector3 localPos, float width, float halfHeight, Material mat)
         {
             var pivot = new GameObject(legName).transform;
@@ -275,9 +307,11 @@ namespace Snake3D
             lifetime = maxLifetime;
             dustTimer = 0f;
             scentTimer = 0f;
+            rippleTimer = 0f;
             startleTimer = 0f;
             tumbleTimer = 0f;
             bankAngle = 0f;
+            Alertness = 0f;
             wasAlerted = false;
             visualRoot.localRotation = Quaternion.identity;
             visualRoot.localScale = Vector3.one;
@@ -314,8 +348,14 @@ namespace Snake3D
             gameObject.SetActive(false);
         }
 
+        /// <summary>Yırtıcı bir avı çaldığında kısa savrulma ile havuza döner.</summary>
+        public void BeginPredatorSteal(Vector3 impulseDir)
+        {
+            BeginCaptureTumble(impulseDir);
+        }
+
         /// <summary>Avı bir kare günceller. Ömür veya takla süresi dolduysa false döner.</summary>
-        public bool Tick(float dt, Vector3 snakePos, Vector3 snakeForward)
+        public bool Tick(float dt, Vector3 snakePos, Vector3 snakeForward, Vector3 herdCentroid = default(Vector3), bool hasHerdCentroid = false)
         {
             if (tumbleTimer > 0f)
             {
@@ -361,12 +401,14 @@ namespace Snake3D
 
             if (distToSnake < Spec.detectRadius)
             {
+                float prox = Mathf.Clamp01(1f - distToSnake / Mathf.Max(0.1f, Spec.detectRadius));
+                Alertness = Mathf.Clamp01(Alertness + (0.9f + prox * 1.6f) * dt);
                 if (!wasAlerted)
                 {
                     wasAlerted = true;
                     startleTimer = 0.24f;
                     if (onAlert != null) onAlert();
-                    if (onLeafBurst != null) onLeafBurst(transform.position);
+                    if (onLeafBurst != null && Archetype != PreyArchetype.RiverFrog) onLeafBurst(transform.position);
                     if (externalAnimator != null && hasAnimStartle) externalAnimator.SetTrigger("Startle");
                 }
                 urgent = true;
@@ -410,16 +452,26 @@ namespace Snake3D
                     if (stateTimer <= 0f)
                     {
                         zigSign = -zigSign;
-                        stateTimer = Archetype == PreyArchetype.Rabbit ? UnityEngine.Random.Range(0.45f, 0.95f) : UnityEngine.Random.Range(0.8f, 1.5f);
+                        stateTimer = Archetype == PreyArchetype.Rabbit || Archetype == PreyArchetype.RiverFrog
+                            ? UnityEngine.Random.Range(0.45f, 0.95f)
+                            : UnityEngine.Random.Range(0.8f, 1.5f);
                     }
-                    float weave = Archetype == PreyArchetype.Rabbit ? 0.55f : 0.28f;
+                    float weave = Archetype == PreyArchetype.Rabbit ? 0.55f : (Archetype == PreyArchetype.RiverFrog ? 0.42f : 0.28f);
                     Vector3 perp = new Vector3(-away.z, 0f, away.x) * zigSign;
                     desiredDir = (away + perp * weave).normalized;
-                    speed = Spec.fleeSpeed;
+                    if (hasHerdCentroid && (Archetype == PreyArchetype.Deer || Archetype == PreyArchetype.GoldenStag))
+                    {
+                        Vector3 toHerd = herdCentroid - transform.position;
+                        toHerd.y = 0f;
+                        if (toHerd.sqrMagnitude > 36f)
+                            desiredDir = (desiredDir + toHerd.normalized * 0.28f).normalized;
+                    }
+                    speed = Spec.fleeSpeed * Mathf.Lerp(0.92f, 1.06f, Alertness);
                 }
             }
             else
             {
+                Alertness = Mathf.MoveTowards(Alertness, 0f, dt * 0.35f);
                 wasAlerted = false;
                 state = Behavior.Graze;
                 stateTimer -= dt;
@@ -428,6 +480,13 @@ namespace Snake3D
                 if (stateTimer <= 0f || toTarget.sqrMagnitude < 4f)
                     PickWanderTarget();
                 desiredDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : moveDir;
+                if (hasHerdCentroid && (Archetype == PreyArchetype.Deer || Archetype == PreyArchetype.GoldenStag))
+                {
+                    Vector3 toHerd = herdCentroid - transform.position;
+                    toHerd.y = 0f;
+                    if (toHerd.sqrMagnitude > 64f)
+                        desiredDir = (desiredDir * 0.72f + toHerd.normalized * 0.28f).normalized;
+                }
                 speed = Spec.baseSpeed * 0.52f;
             }
 
@@ -472,7 +531,21 @@ namespace Snake3D
 
             float groundY = arena.GetHeightAt(transform.position.x, transform.position.z);
             Vector3 groundNormal = arena.GetNormalAt(transform.position.x, transform.position.z);
-            transform.position = new Vector3(transform.position.x, groundY, transform.position.z);
+            bool inWater = groundY < arena.WaterLevel;
+            float standY = (Archetype == PreyArchetype.RiverFrog && inWater)
+                ? Mathf.Max(groundY, arena.WaterLevel - 0.08f)
+                : groundY;
+            transform.position = new Vector3(transform.position.x, standY, transform.position.z);
+
+            if (Archetype == PreyArchetype.RiverFrog && inWater && onWaterRipple != null)
+            {
+                rippleTimer -= dt;
+                if (rippleTimer <= 0f)
+                {
+                    rippleTimer = urgent ? 0.24f : 0.65f;
+                    onWaterRipple(transform.position);
+                }
+            }
 
             if (moveDir.sqrMagnitude > 0.001f)
             {
@@ -526,15 +599,19 @@ namespace Snake3D
                 startleTimer = Mathf.Max(0f, startleTimer - dt);
                 startleHop = Mathf.Sin((startleTimer / 0.24f) * Mathf.PI) * (Archetype == PreyArchetype.Rabbit ? 0.65f : 0.48f);
             }
-            float hop = startleHop + (Archetype == PreyArchetype.Rabbit
-                ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 10.5f : 3.5f))) * (urgent ? 0.34f : 0.12f)
-                : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f));
+            float hop = startleHop + (Archetype == PreyArchetype.RiverFrog
+                ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 8.2f : 2.8f))) * (urgent ? 0.58f : 0.24f)
+                : (Archetype == PreyArchetype.Rabbit
+                    ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 10.5f : 3.5f))) * (urgent ? 0.34f : 0.12f)
+                    : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f)));
             visualRoot.localPosition = new Vector3(0f, hop, 0f);
 
-            // Gövde eğimi (tavşan zıplama, geyik dörtnala, domuz saldırı eğimi) + panik yatışı
-            float gaitPitch = Archetype == PreyArchetype.Rabbit
-                ? Mathf.Cos(clock * (urgent ? 10.5f : 3.5f)) * (urgent ? 14f : 5f)
-                : (state == Behavior.Charge ? 12f : (urgent ? Mathf.Sin(clock * strideFreq) * 6f + 4f : 0f));
+            // Gövde eğimi (kurbağa/tavşan sıçrama, geyik dörtnala, domuz saldırı eğimi) + panik yatışı
+            float gaitPitch = Archetype == PreyArchetype.RiverFrog
+                ? Mathf.Cos(clock * (urgent ? 8.2f : 2.8f)) * (urgent ? 22f : 9f)
+                : (Archetype == PreyArchetype.Rabbit
+                    ? Mathf.Cos(clock * (urgent ? 10.5f : 3.5f)) * (urgent ? 14f : 5f)
+                    : (state == Behavior.Charge ? 12f : (urgent ? Mathf.Sin(clock * strideFreq) * 6f + 4f : 0f)));
             visualRoot.localRotation = Quaternion.Euler(gaitPitch, 0f, bankAngle);
 
             if (tail != null && Archetype == PreyArchetype.Deer)
@@ -547,7 +624,7 @@ namespace Snake3D
             }
 
             // Koşan avlar toz/ayak izi bırakır (takip hissi!)
-            if (urgent && onDust != null && speed > 4.5f)
+            if (urgent && onDust != null && speed > 4.5f && Archetype != PreyArchetype.RiverFrog)
             {
                 dustTimer -= dt;
                 if (dustTimer <= 0f)
@@ -558,7 +635,7 @@ namespace Snake3D
             }
 
             // Orta/büyük/nadir avlar tepelerin ardından takip edilebilsin diye hafif koku izi bırakır.
-            if (urgent && onScent != null && Archetype != PreyArchetype.Rabbit)
+            if (urgent && onScent != null && Archetype != PreyArchetype.Rabbit && Archetype != PreyArchetype.RiverFrog)
             {
                 scentTimer -= dt;
                 if (scentTimer <= 0f)
@@ -572,6 +649,24 @@ namespace Snake3D
         private void PickWanderTarget()
         {
             float range = arena.HalfSize - 9f;
+            if (Archetype == PreyArchetype.RiverFrog)
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    Vector3 candidate = new Vector3(
+                        Mathf.Clamp(transform.position.x + UnityEngine.Random.Range(-22f, 22f), -range, range),
+                        0f,
+                        Mathf.Clamp(transform.position.z + UnityEngine.Random.Range(-22f, 22f), -range, range));
+                    float gy = arena.GetHeightAt(candidate.x, candidate.z);
+                    if (gy >= arena.WaterLevel - 0.35f && gy <= arena.WaterLevel + 1.25f && !arena.IsBlocked(candidate, 0.8f))
+                    {
+                        wanderTarget = candidate;
+                        stateTimer = UnityEngine.Random.Range(2.0f, 4.5f);
+                        return;
+                    }
+                }
+            }
+
             for (int i = 0; i < 12; i++)
             {
                 Vector3 candidate = new Vector3(
@@ -591,7 +686,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] mats = { mainMat, accentMat, darkMat, haloMat };
+            Material[] mats = { mainMat, accentMat, darkMat, haloMat, frogEyeMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }

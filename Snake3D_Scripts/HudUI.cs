@@ -12,7 +12,7 @@ namespace Snake3D
         private GUIStyle label, valueStyle, title, subStyle, btnStyle, badgeStyle, compassStyle, catchStyle;
         private Texture2D panelTex, btnTex, btnHoverTex, barBgTex;
         private Texture2D staminaTex, boostTex, hungerOkTex, hungerLowTex, accentTex, warnTex;
-        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd;
+        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator;
 
         private static readonly string[] CardinalLabels = { "K", "D", "G", "B" };
         private static readonly Vector3[] CardinalDirs = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
@@ -36,6 +36,7 @@ namespace Snake3D
             dotLandmark = MakeSolid(new Color(0.36f, 0.92f, 0.82f, 0.90f));
             dotSnake = MakeSolid(new Color(0.45f, 1f, 0.45f, 1f));
             dotHerd = MakeSolid(new Color(0.84f, 0.56f, 1.0f, 0.92f));
+            dotPredator = MakeSolid(new Color(1.0f, 0.20f, 0.16f, 0.98f));
         }
 
         private void EnsureStyles()
@@ -105,6 +106,20 @@ namespace Snake3D
                 GUI.DrawTexture(wr, panelTex);
                 GUI.DrawTexture(new Rect(wr.x + 12, wr.y + 26, wr.width - 24, 2), warnTex);
                 GUI.Label(wr, "⚠ DAĞ SINIRI", badgeStyle);
+                GUI.color = prev;
+            }
+
+            if (game.State == GameState.Playing && !string.IsNullOrEmpty(game.UrgentThreatLabel))
+            {
+                float pulse = 0.55f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 11f)) * 0.45f;
+                Color prev = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, pulse);
+                var tr = new Rect(w * 0.5f - 155, 164, 310, 32);
+                GUI.DrawTexture(tr, panelTex);
+                GUI.DrawTexture(new Rect(tr.x + 10, tr.y + 28, tr.width - 20, 2.5f), dotPredator);
+                var tStyle = new GUIStyle(badgeStyle);
+                tStyle.normal.textColor = game.UrgentThreatColor;
+                GUI.Label(tr, game.UrgentThreatLabel, tStyle);
                 GUI.color = prev;
             }
 
@@ -189,13 +204,32 @@ namespace Snake3D
                 GUI.Label(new Rect(x - 14, bar.y + 4, 28, 20), CardinalLabels[i], compassStyle);
             }
 
-            // En yakın av göstergesi (yeşil/beyaz) ve Altın Geyik (altın)
+            // En yakın av göstergesi (beyaz), Altın Geyik (altın) ve yakın yırtıcı tehditleri (kırmızı nabızlı)
             DrawCompassBlip(game.NearestPreyPosition, fwd, cx, bar.y + 26, halfW, dotWhite, 7f);
             if (game.GoldenPrey != null && game.GoldenPrey.Alive)
                 DrawCompassBlip(game.GoldenPrey.Position, fwd, cx, bar.y + 26, halfW, dotGold, 9f);
+            var preds = game.ActivePredators;
+            if (preds != null)
+            {
+                float threatPulse = 0.55f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 10f)) * 0.45f;
+                Color prevC = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, threatPulse);
+                for (int i = 0; i < preds.Count; i++)
+                {
+                    if (!preds[i].Active) continue;
+                    Vector3 dp = preds[i].Position - game.Snake.Head.position;
+                    dp.y = 0f;
+                    if (dp.sqrMagnitude > 85f * 85f) continue;
+                    float sz = preds[i].Archetype == PredatorArchetype.Bear ? 10.5f : 8.5f;
+                    DrawCompassBlip(preds[i].Position, fwd, cx, bar.y + 26, halfW, dotPredator, sz);
+                }
+                GUI.color = prevC;
+            }
 
-            // Bölge, kademe ve koordinat rozeti
-            string zone = game.Snake.InWater ? "~ YÜZÜYOR" : (game.CurrentZoneName ?? "Açık Bozkır");
+            // Bölge, ıslaklık, kademe ve koordinat rozeti
+            string zone = game.Snake.InWater
+                ? "~ YÜZÜYOR"
+                : (game.CurrentZoneName ?? "Açık Bozkır") + (game.Snake.Wetness > 0.25f ? "  •  ~ ISLAK" : "");
             Vector3 hp = game.Snake.Head.position;
             string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + " • " + game.Levels.CurrentBiomeName) : "";
             string coords = Mathf.RoundToInt(hp.x) + ", " + Mathf.RoundToInt(hp.z);
@@ -275,6 +309,25 @@ namespace Snake3D
             }
             GUI.color = prev;
 
+            // Rakip süper yırtıcılar (nabızlı kırmızı tehdit noktaları; ayı daha büyük)
+            var preds = game.ActivePredators;
+            if (preds != null)
+            {
+                float threatPulse = 0.55f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 10f)) * 0.45f;
+                for (int i = 0; i < preds.Count; i++)
+                {
+                    if (!preds[i].Active) continue;
+                    float dx = preds[i].Position.x - sp.x;
+                    float dz = preds[i].Position.z - sp.z;
+                    Vector2 v = new Vector2(dx, dz) / radarRange;
+                    if (v.sqrMagnitude > 1f) v.Normalize();
+                    float sz = preds[i].Archetype == PredatorArchetype.Bear ? 8.5f : 6.2f;
+                    GUI.color = new Color(1f, 1f, 1f, threatPulse);
+                    GUI.DrawTexture(new Rect(cx + v.x * rPx - sz * 0.5f, cy - v.y * rPx - sz * 0.5f, sz, sz), dotPredator);
+                }
+                GUI.color = prev;
+            }
+
             // Yılan merkez ve yön noktası
             GUI.DrawTexture(new Rect(cx + game.Snake.Forward.x * 11f - 2f, cy - game.Snake.Forward.z * 11f - 2f, 4f, 4f), dotSnake);
             GUI.DrawTexture(new Rect(cx - 4f, cy - 4f, 8f, 8f), dotSnake);
@@ -314,7 +367,9 @@ namespace Snake3D
                     sub = "Devam etmek için P / Esc";
                     break;
                 case GameState.GameOver:
-                    head = game.LastDeathReason == DeathReason.Starved ? "AÇLIKTAN TÜKENDİN" : "OYUN BİTTİ";
+                    head = game.LastDeathReason == DeathReason.Starved
+                        ? "AÇLIKTAN TÜKENDİN"
+                        : (game.LastDeathReason == DeathReason.Predator ? "YIRTICIYA YENİLDİN" : "OYUN BİTTİ");
                     sub = "Skor: " + game.Score + "   •   Avlanan: " + game.PreyHunted
                         + "   •   Mesafe: " + Mathf.RoundToInt(game.DistanceTraveled) + "m"
                         + "   •   En iyi: " + game.HighScore
@@ -384,7 +439,7 @@ namespace Snake3D
             {
                 panelTex, btnTex, btnHoverTex, barBgTex, staminaTex, boostTex,
                 hungerOkTex, hungerLowTex, accentTex, warnTex,
-                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd
+                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator
             };
             foreach (var tx in all) if (tx != null) Destroy(tx);
         }

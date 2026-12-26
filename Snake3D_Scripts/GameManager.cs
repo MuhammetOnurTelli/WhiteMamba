@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Snake3D
 {
     public enum GameState { Ready, Playing, Paused, GameOver }
-    public enum DeathReason { None, Collision, Starved }
+    public enum DeathReason { None, Collision, Starved, Predator }
 
     /// <summary>
     /// Geniş haritalı 3D av oyunu yöneticisi: 120x120m dünya, açlık/stamina/atılma döngüsü,
@@ -31,6 +31,12 @@ namespace Snake3D
         public GameObject deerModelPrefab;
         public GameObject boarModelPrefab;
         public GameObject goldenStagModelPrefab;
+        public GameObject frogModelPrefab;
+
+        [Header("İsteğe bağlı rakip yırtıcı modelleri (.fbx/.glb prefab)")]
+        public GameObject wolfModelPrefab;
+        public GameObject cougarModelPrefab;
+        public GameObject bearModelPrefab;
 
         private const string HighScoreKey = "Snake3D.HighScore";
 
@@ -51,12 +57,16 @@ namespace Snake3D
         public float BoundaryWarning { get; private set; }
         public string CurrentZoneName { get; private set; }
         public IReadOnlyList<PreyAI> ActivePrey { get { return food != null ? food.ActivePrey : System.Array.Empty<PreyAI>(); } }
+        public IReadOnlyList<PredatorAI> ActivePredators { get { return predators != null ? predators.ActivePredators : System.Array.Empty<PredatorAI>(); } }
+        public string UrgentThreatLabel { get { return predators != null ? predators.UrgentThreatLabel : string.Empty; } }
+        public Color UrgentThreatColor { get { return predators != null ? predators.UrgentThreatColor : Color.red; } }
         public Vector3 NearestPreyPosition { get { return food != null ? food.NearestFoodPosition : Vector3.zero; } }
         public PreyAI GoldenPrey { get { return food != null ? food.GoldenPrey : null; } }
         public bool Muted { get { return sound != null && sound.Muted; } }
         public void ToggleMute() { if (sound != null) sound.ToggleMute(); }
 
         private FoodSpawner food;
+        private PredatorSpawner predators;
         private ChaseCamera chase;
         private EnvironmentManager env;
         private PostProcessSetup postFx;
@@ -99,7 +109,10 @@ namespace Snake3D
             sound.Init();
 
             food = NewChild<FoodSpawner>("Wildlife");
-            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
+            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab, fx.WaterRipple, frogModelPrefab);
+
+            predators = NewChild<PredatorSpawner>("Predators");
+            predators.Init(Arena, Snake, food.Spawner, fx.PreyDust, sound.PredatorGrowl, wolfModelPrefab, cougarModelPrefab, bearModelPrefab);
 
             skyFlock = NewChild<SkyFlock>("SkyFlock");
             skyFlock.Init(Arena);
@@ -153,6 +166,7 @@ namespace Snake3D
             Snake.SetFrenzy(false);
             lastHeadPos = Snake.Head.position;
             food.ResetFood();
+            if (predators != null) predators.ResetPredators();
             chase.Snap();
             fx.Clear();
             Levels.ResetLevels();
@@ -264,6 +278,53 @@ namespace Snake3D
             food.TickHunt(dt, Snake.CurrentCaptureBonus, out capture);
             Snake.UpdateMouthForFood(food.NearestFoodPosition);
             if (capture.captured) CollectPrey(capture);
+
+            if (predators != null)
+            {
+                PredatorSpawner.HitEvent hit;
+                predators.Tick(dt, out hit);
+                if (hit.counterStrike)
+                {
+                    Score += 60;
+                    if (Score > HighScore)
+                    {
+                        HighScore = Score;
+                        PlayerPrefs.SetInt(HighScoreKey, HighScore);
+                    }
+                    LastCatchLabel = "KARŞI HAMLE! +60";
+                    LastCatchTimer = 1.6f;
+                    hitstopTimer = 0.055f;
+                    fx.StrikeBurst(hit.position, Snake.Forward);
+                    if (postFx != null) postFx.TriggerImpactFlash(0.85f);
+                    if (chase != null)
+                    {
+                        chase.Punch(14f);
+                        chase.Shake(0.24f, 0.20f);
+                    }
+                    if (sound != null) sound.Bonus();
+                }
+                else if (hit.hitPlayer)
+                {
+                    Snake.RestoreStamina(-hit.staminaDrain);
+                    Snake.ApplyKnockback(hit.knockbackDir * hit.knockbackForce);
+                    bool survived = Snake.LoseSegments(hit.segmentDamage);
+                    if (sound != null) sound.PlayerHit();
+                    if (postFx != null) postFx.FlashCrash();
+                    if (chase != null)
+                    {
+                        chase.Punch(18f);
+                        chase.Shake(0.38f, 0.28f);
+                    }
+                    fx.StrikeBurst(hit.position, -hit.knockbackDir);
+                    if (!survived)
+                    {
+                        EndGame(DeathReason.Predator);
+                        return;
+                    }
+                    LastCatchLabel = "⚠ -" + hit.segmentDamage + " SEGMENT!";
+                    LastCatchTimer = 1.5f;
+                }
+            }
         }
 
         private void CollectPrey(PreySpawner.CaptureResult capture)
@@ -274,6 +335,7 @@ namespace Snake3D
             comboTimer = comboWindow;
 
             Snake.RestoreHunger(capture.hungerRestore);
+            if (capture.staminaRestore > 0f) Snake.RestoreStamina(capture.staminaRestore);
             if (capture.bonusBoostSeconds > 0f) Snake.GiveBonusBoost(capture.bonusBoostSeconds);
             Snake.Grow(capture.growth);
             Snake.PlayEatWave();

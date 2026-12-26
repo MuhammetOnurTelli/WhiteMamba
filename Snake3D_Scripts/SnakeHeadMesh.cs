@@ -12,6 +12,8 @@ namespace Snake3D
     {
         private Transform lowerJaw;
         private Transform tongue;
+        private Transform leftFang;
+        private Transform rightFang;
         private readonly List<Mesh> meshes = new List<Mesh>();
         private readonly List<Material> materials = new List<Material>();
         private float currentMouth;
@@ -36,10 +38,12 @@ namespace Snake3D
             var pupilMat = VisualFactory.CreateMaterial(new Color(0.01f, 0.01f, 0.01f), 0f, 0.98f, 0f);
             var nostrilMat = VisualFactory.CreateMaterial(new Color(0.04f, 0.03f, 0.02f), 0f, 0.25f, 0f);
             var tongueMat = VisualFactory.CreateMaterial(new Color(0.76f, 0.07f, 0.15f), 0.08f, 0.85f, 0f);
+            var fangMat = VisualFactory.CreateMaterial(new Color(0.96f, 0.94f, 0.86f), 0.05f, 0.88f, 0.04f);
             materials.Add(irisMat);
             materials.Add(pupilMat);
             materials.Add(nostrilMat);
             materials.Add(tongueMat);
+            materials.Add(fangMat);
 
             // Gözler (kaş sırtının altında, hafif yana ve öne bakan keskin yırtıcı bakış)
             for (int side = -1; side <= 1; side += 2)
@@ -73,6 +77,29 @@ namespace Snake3D
                 fork.transform.localRotation = Quaternion.Euler(90f, 26f * side, 0f);
             }
             tongue.localScale = Vector3.zero;
+
+            // Üst damakta gizli fildişi zehir dişleri (saldırı/ağız açıldığında belirginleşir)
+            leftFang = BuildFang("Fang_L", -1f, fangMat);
+            rightFang = BuildFang("Fang_R", 1f, fangMat);
+        }
+
+        private Transform BuildFang(string fangName, float side, Material fangMat)
+        {
+            var pivot = new GameObject(fangName).transform;
+            pivot.SetParent(transform, false);
+            pivot.localPosition = new Vector3(0.145f * side, -0.075f, 0.47f);
+            pivot.localRotation = Quaternion.Euler(-48f, 0f, 0f);
+
+            var baseTooth = VisualFactory.Part(PrimitiveType.Capsule, "Base", pivot,
+                new Vector3(0f, -0.065f, 0f), new Vector3(0.040f, 0.085f, 0.040f), fangMat);
+            baseTooth.transform.localRotation = Quaternion.Euler(-8f, 0f, 3f * side);
+
+            var tip = VisualFactory.Part(PrimitiveType.Cylinder, "Tip", pivot,
+                new Vector3(0.004f * side, -0.145f, -0.018f), new Vector3(0.020f, 0.055f, 0.020f), fangMat);
+            tip.transform.localRotation = Quaternion.Euler(-22f, 0f, 0f);
+
+            pivot.localScale = new Vector3(1f, 0.35f, 1f);
+            return pivot;
         }
 
         public void UpdateAnimations(float clock, float dt, float targetMouthOpen)
@@ -80,7 +107,22 @@ namespace Snake3D
             // Alt çene yumuşak açılma (yeme yaklaşırken avlanma animasyonu)
             currentMouth = Mathf.Lerp(currentMouth, Mathf.Clamp01(targetMouthOpen), 1f - Mathf.Exp(-10f * dt));
             if (lowerJaw != null)
-                lowerJaw.localRotation = Quaternion.Euler(currentMouth * 26f, 0f, 0f);
+                lowerJaw.localRotation = Quaternion.Euler(currentMouth * 34f, 0f, 0f);
+
+            // Zehir dişleri: çene açıldığında öne dikleşip uzar, kapandığında damağa yatık kalır
+            float fangDeploy = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.72f, currentMouth));
+            float fangPitch = Mathf.Lerp(-58f, 10f, fangDeploy);
+            Vector3 fangScale = new Vector3(1f, Mathf.Lerp(0.28f, 1.05f, fangDeploy), 1f);
+            if (leftFang != null)
+            {
+                leftFang.localRotation = Quaternion.Euler(fangPitch, 0f, 0f);
+                leftFang.localScale = fangScale;
+            }
+            if (rightFang != null)
+            {
+                rightFang.localRotation = Quaternion.Euler(fangPitch, 0f, 0f);
+                rightFang.localScale = fangScale;
+            }
 
             // Doğal çift titreşimli çatallı dil hareketi
             if (tongue != null)
@@ -135,11 +177,11 @@ namespace Snake3D
                 float zBase = -Mathf.Cos(theta); // [-1, 1]
                 float sinT = Mathf.Sin(theta);
 
-                // Engerek/piton geniş yanak + sivrilen burun profili
-                float jawWidening = Mathf.Exp(-Mathf.Pow((f - 0.34f) / 0.25f, 2f)) * 0.22f;
-                float snoutTaper = Mathf.Lerp(1.0f, 0.56f, Mathf.Pow(f, 1.45f));
-                float width = (sinT * 0.48f + jawWidening * sinT) * (isLowerJaw ? 0.84f : 1.0f);
-                if (f > 0.45f) width *= Mathf.Lerp(1.0f, snoutTaper, (f - 0.45f) / 0.55f);
+                // Engerek/piton belirgin zehir bezi yanakları + sivrilen burun profili
+                float jawWidening = Mathf.Exp(-Mathf.Pow((f - 0.31f) / 0.23f, 2f)) * 0.28f;
+                float snoutTaper = Mathf.Lerp(1.0f, 0.50f, Mathf.Pow(f, 1.48f));
+                float width = (sinT * 0.48f + jawWidening * sinT) * (isLowerJaw ? 0.82f : 1.0f);
+                if (f > 0.42f) width *= Mathf.Lerp(1.0f, snoutTaper, (f - 0.42f) / 0.58f);
 
                 float height = sinT * (isLowerJaw ? 0.14f : 0.30f);
                 float z = zBase * (isLowerJaw ? 0.62f : 0.72f) + (isLowerJaw ? 0.04f : 0.02f);

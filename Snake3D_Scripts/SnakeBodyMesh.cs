@@ -82,7 +82,8 @@ namespace Snake3D
             float baseRadius,
             float clock,
             float[] eatWaves,
-            ArenaBuilder arena)
+            ArenaBuilder arena,
+            float gaitFreqScale = 1f)
         {
             if (mesh == null || path == null || path.Length == 0) return;
 
@@ -163,10 +164,14 @@ namespace Snake3D
                 else right.Normalize();
                 Vector3 up = Vector3.Cross(fwd, right).normalized;
 
-                // Boyunda 0 olan, gövde ve kuyrukta doğal S-kıvrımı yaratan yanal dalga
+                // Boyunda 0 olan, gövde ve kuyrukta eğime duyarlı concertina/serpentine S-kıvrımı
                 float tNorm = (float)i / (ringCount - 1);
-                float slitherEnv = Mathf.Clamp01(tNorm * 3.2f) * (1f - tNorm * 0.45f);
-                float slitherLat = Mathf.Sin(clock * 7.2f - arcBuffer[i] * 1.45f) * (inWater ? 0.22f : 0.13f) * slitherEnv;
+                float slitherEnv = Mathf.Clamp01(tNorm * 3.2f) * (1f - tNorm * 0.35f);
+                float slopeSteep = Mathf.Clamp01(1f - surfaceUp.y);
+                float freq = (inWater ? 5.6f : (7.2f + slopeSteep * 4.5f)) * Mathf.Max(0.6f, gaitFreqScale);
+                float waveSpatial = inWater ? 1.25f : (1.45f + slopeSteep * 0.85f);
+                float amp = inWater ? 0.24f : Mathf.Lerp(0.13f, 0.20f, slopeSteep);
+                float slitherLat = Mathf.Sin(clock * freq - arcBuffer[i] * waveSpatial) * amp * slitherEnv;
                 center += right * slitherLat;
 
                 float r = radiusBuffer[i];
@@ -246,10 +251,11 @@ namespace Snake3D
 
         private static float ComputeRadius(float t, float arcDist, float baseRadius, float clock, float[] eatWaves)
         {
-            // Boyun hafif ince, orta gövde kalın, kuyruk doğal biçimde sivrilir.
-            float neckPinch = Mathf.Lerp(0.84f, 1.0f, Mathf.Clamp01(t / 0.12f));
-            float bellyBulk = 1f + Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI) * 0.10f;
-            float tailTaper = Mathf.Lerp(1.0f, 0.10f, Mathf.Pow(t, 2.2f));
+            // Gerçekçi anatomik incelme: ince boyun (0.76x), kaslı orta gövde (1.12x), uzun kırbaç kuyruk (0.045x)
+            float neckPinch = Mathf.Lerp(0.76f, 1.0f, Mathf.Clamp01(t / 0.11f));
+            float bellyBulk = 1f + Mathf.Sin(Mathf.Clamp01(t / 0.72f) * Mathf.PI) * 0.12f;
+            float tailT = Mathf.Clamp01((t - 0.62f) / 0.38f);
+            float tailTaper = Mathf.Lerp(1.0f, 0.78f, Mathf.Clamp01(t / 0.62f)) * Mathf.Lerp(1.0f, 0.058f, tailT * tailT);
             float r = baseRadius * neckPinch * bellyBulk * tailTaper;
 
             // Yutulan yemin gövdeden aşağı ilerleyen organik şişkinlik dalgası
@@ -260,11 +266,11 @@ namespace Snake3D
                 {
                     float dist = arcDist - (clock - eatWaves[w]) * 14f;
                     if (Mathf.Abs(dist) < 2.2f)
-                        waveBoost = Mathf.Max(waveBoost, 0.42f * Mathf.Exp(-dist * dist * 1.1f));
+                        waveBoost = Mathf.Max(waveBoost, 0.46f * Mathf.Exp(-dist * dist * 1.05f));
                 }
                 r *= 1f + waveBoost;
             }
-            return Mathf.Max(0.035f, r);
+            return Mathf.Max(0.022f, r);
         }
 
         private void OnDestroy()

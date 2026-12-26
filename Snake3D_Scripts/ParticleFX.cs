@@ -112,7 +112,29 @@ namespace Snake3D
         {
             if (archetype == PreyArchetype.GoldenStag) Golden(position);
             else if (archetype == PreyArchetype.Boar) Burst(position, boarMat, 42, 8.2f, 12.5f, 0.12f, 0.26f);
+            else if (archetype == PreyArchetype.RiverFrog) Burst(position, waterSplashMat, 30, 6.2f, 11.5f, 0.09f, 0.20f);
             else Burst(position, foodMat, 28, 6.8f, 13f, 0.10f, 0.22f);
+        }
+
+        public void WaterRipple(Vector3 pos)
+        {
+            if (!IsReady()) return;
+            float surfY = (arena != null ? arena.WaterLevel : 0f) + 0.05f;
+            for (int n = 0; n < 4; n++)
+            {
+                Bit bit = bits[next];
+                next = (next + 1) % BurstPool;
+                if (bit == null || bit.t == null) continue;
+                float ang = (n / 4f) * Mathf.PI * 2f + Random.Range(-0.4f, 0.4f);
+                bit.velocity = new Vector3(Mathf.Cos(ang) * 1.4f, Random.Range(0.9f, 1.8f), Mathf.Sin(ang) * 1.4f);
+                bit.gravity = 7.5f;
+                bit.maxLife = bit.life = Random.Range(0.24f, 0.42f);
+                bit.size = Random.Range(0.08f, 0.15f);
+                bit.r.sharedMaterial = waterSplashMat;
+                bit.t.position = new Vector3(pos.x, surfY, pos.z);
+                bit.t.localScale = Vector3.one * bit.size;
+                bit.t.gameObject.SetActive(true);
+            }
         }
 
         public void PreyDust(Vector3 pos)

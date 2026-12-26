@@ -49,6 +49,9 @@ namespace Snake3D
         public bool JustStruck { get; private set; }
         public bool Starved { get; private set; }
         public bool InWater { get; private set; }
+        public float Wetness { get; private set; }
+        public float InvulnerableTimer { get; private set; }
+        public bool IsInvulnerable { get { return InvulnerableTimer > 0f; } }
         public float StrikeCooldownProgress
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
@@ -86,6 +89,7 @@ namespace Snake3D
         private float strikeCdTimer;
         private float strikeAnimTime;
         private float digestionGlow;
+        private Vector3 knockbackVel;
         private bool prevBoostInput;
         private bool exhausted;
 
@@ -147,6 +151,9 @@ namespace Snake3D
             strikeCdTimer = 0f;
             strikeAnimTime = 1f;
             digestionGlow = 0f;
+            Wetness = 0f;
+            InvulnerableTimer = 0f;
+            knockbackVel = Vector3.zero;
             prevBoostInput = false;
             bonusBoostTime = 0f;
             clock = 0f;
@@ -191,6 +198,36 @@ namespace Snake3D
         public void RestoreHunger(float amount)
         {
             Hunger = Mathf.Clamp01(Hunger + amount);
+        }
+
+        public void RestoreStamina(float amount)
+        {
+            Stamina = Mathf.Clamp01(Stamina + amount);
+            if (Stamina > 0.15f) exhausted = false;
+        }
+
+        /// <summary>Yırtıcı darbesinde segment kaybı. Yılan kritik boydaysa (<= 4) false döner (ölüm).</summary>
+        public bool LoseSegments(int count)
+        {
+            if (Length <= 4) return false;
+            int minActive = 3; // Length = activeCount + 1 -> min 4
+            int remove = Mathf.Min(Mathf.Max(1, count), activeCount - minActive);
+            if (remove <= 0) return false;
+
+            int newCount = activeCount - remove;
+            spinePoints.RemoveRange(newCount, remove);
+            spineRadii.RemoveRange(newCount, remove);
+            bornAt.RemoveRange(newCount, remove);
+            activeCount = newCount;
+            InvulnerableTimer = 1.8f;
+            return true;
+        }
+
+        public void ApplyKnockback(Vector3 impulse)
+        {
+            impulse.y = 0f;
+            if (impulse.sqrMagnitude > 256f) impulse = impulse.normalized * 16f;
+            knockbackVel += impulse;
         }
 
         public void PlayEatWave()
@@ -249,7 +286,7 @@ namespace Snake3D
             }
             UpdateBody(dt);
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.06f + Mathf.Sin(clock * 2.2f) * 0.04f);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.06f + Mathf.Sin(clock * 2.2f) * 0.04f, Wetness);
         }
 
         /// <summary>Bir kare ilerletir. Çarpışma veya açlık tükenmesinde false döner.</summary>
@@ -258,6 +295,7 @@ namespace Snake3D
             clock += dt;
             strikeAnimTime += dt;
             digestionGlow = Mathf.MoveTowards(digestionGlow, 0f, dt * 1.4f);
+            if (InvulnerableTimer > 0f) InvulnerableTimer = Mathf.Max(0f, InvulnerableTimer - dt);
             JustStruck = false;
             Starved = false;
 
@@ -315,7 +353,9 @@ namespace Snake3D
                 SmoothedTurn = Mathf.Lerp(SmoothedTurn, turnInput, 1f - Mathf.Exp(-turnResponse * step));
                 heading += SmoothedTurn * turnSpeed * step;
                 Forward = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
-                Vector3 nextPos = Head.position + Forward * (speed * step);
+                Vector3 nextPos = Head.position + (Forward * speed + knockbackVel) * step;
+                if (knockbackVel.sqrMagnitude > 0.001f)
+                    knockbackVel = Vector3.MoveTowards(knockbackVel, Vector3.zero, 28f * step);
                 // Alt adım içinde yüksekliği güncelle: göl/nehirde su yüzeyinde yüzer.
                 float rawGy = arena != null ? arena.GetHeightAt(nextPos.x, nextPos.z) : 0f;
                 float surfY = arena != null ? Mathf.Max(rawGy, arena.WaterLevel - 0.10f) : rawGy;
@@ -327,6 +367,10 @@ namespace Snake3D
             float headLift = Mathf.Sin(clock * 6f) * 0.025f + (StrikeActive ? 0.12f : 0f);
             float groundY = arena != null ? arena.GetHeightAt(Head.position.x, Head.position.z) : 0f;
             InWater = arena != null && groundY < arena.WaterLevel;
+            bool nearShore = arena != null && groundY < arena.WaterLevel + 0.35f;
+            if (InWater) Wetness = Mathf.MoveTowards(Wetness, 1f, dt * 2.4f);
+            else if (nearShore) Wetness = Mathf.MoveTowards(Wetness, Mathf.Max(Wetness, 0.48f), dt * 0.8f);
+            else Wetness = Mathf.MoveTowards(Wetness, 0f, dt / 9f);
             float effectiveY = InWater ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
             Vector3 groundNormal = InWater
                 ? Vector3.up
@@ -343,8 +387,9 @@ namespace Snake3D
             AnimateHeadStrikeVisual();
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
 
-            float skinPulse = digestionGlow * 0.85f + (StrikeActive ? 0.65f : (frenzyActive ? 0.35f : (Boosting ? 0.22f : 0f)));
-            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse);
+            float invulnShimmer = InvulnerableTimer > 0f ? (Mathf.Sin(clock * 28f) * 0.5f + 0.5f) * 0.55f : 0f;
+            float skinPulse = digestionGlow * 0.85f + invulnShimmer + (StrikeActive ? 0.65f : (frenzyActive ? 0.35f : (Boosting ? 0.22f : 0f)));
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse, Wetness);
             return alive;
         }
 
@@ -430,6 +475,7 @@ namespace Snake3D
 
             if (bodyMesh != null)
             {
+                float gaitScale = StrikeActive ? 1.55f : (Boosting ? 1.25f : 1f);
                 bodyMesh.Rebuild(
                     Head.position,
                     Forward,
@@ -439,7 +485,8 @@ namespace Snake3D
                     bodyDiameter * 0.47f,
                     clock,
                     waves,
-                    arena);
+                    arena,
+                    gaitScale);
             }
         }
 

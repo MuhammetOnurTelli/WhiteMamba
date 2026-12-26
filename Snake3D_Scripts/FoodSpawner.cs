@@ -27,6 +27,8 @@ namespace Snake3D
             get { return preySpawner != null ? preySpawner.GoldenPrey : null; }
         }
 
+        public PreySpawner Spawner { get { return preySpawner; } }
+
         public void Init(
             ArenaBuilder arenaRef,
             SnakeController snakeRef,
@@ -37,11 +39,13 @@ namespace Snake3D
             GameObject rabbitPrefab = null,
             GameObject deerPrefab = null,
             GameObject boarPrefab = null,
-            GameObject goldenStagPrefab = null)
+            GameObject goldenStagPrefab = null,
+            Action<Vector3> onWaterRipple = null,
+            GameObject frogPrefab = null)
         {
             preySpawner = GetComponent<PreySpawner>();
             if (preySpawner == null) preySpawner = gameObject.AddComponent<PreySpawner>();
-            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab);
+            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab, onWaterRipple, frogPrefab);
         }
 
         public void ResetFood()
