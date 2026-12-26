@@ -2,15 +2,18 @@ using UnityEngine;
 
 namespace Snake3D
 {
-    /// <summary>Sinematik üçüncü şahıs takip kamerası + Perlin sarsıntı + açılı tepeden görünüm (C tuşu).</summary>
+    /// <summary>
+    /// Geniş av haritasına uyarlanmış sinematik takip kamerası + Perlin sarsıntı +
+    /// atılma FOV vurgusu + taktik keşif açısı (C tuşu).
+    /// </summary>
     [RequireComponent(typeof(Camera))]
     public class ChaseCamera : MonoBehaviour
     {
-        public float distance = 8.4f;
-        public float height = 5.8f;
+        public float distance = 9.0f;
+        public float height = 6.2f;
         public float smoothTime = 0.20f;
         public float bankAngle = 4.2f;
-        public float fieldOfView = 58f;
+        public float fieldOfView = 60f;
 
         private SnakeController snake;
         private ArenaBuilder arena;
@@ -27,7 +30,7 @@ namespace Snake3D
             cam = GetComponent<Camera>();
             cam.orthographic = false;
             cam.nearClipPlane = 0.15f;
-            cam.farClipPlane = 300f;
+            cam.farClipPlane = 380f;
             cam.clearFlags = CameraClearFlags.Skybox;
             fov = fieldOfView;
         }
@@ -37,7 +40,7 @@ namespace Snake3D
         public void Punch(float strength)
         {
             punch = Mathf.Max(punch, strength);
-            if (strength >= 12f) Shake(strength * 0.015f, 0.25f);
+            if (strength >= 10f) Shake(strength * 0.016f, 0.25f);
         }
 
         public void Shake(float strength, float duration)
@@ -63,22 +66,22 @@ namespace Snake3D
             Vector3 head = snake.Head.position;
             if (topDown)
             {
-                float fit = Mathf.Max(1f, 1.3f / Mathf.Max(0.3f, cam.aspect));
-                float h = arena.HalfSize;
-                look = new Vector3(head.x * 0.15f, 0f, head.z * 0.15f - 1.5f);
-                pos = look + new Vector3(0f, h * 1.9f, -h * 1.15f) * fit;
+                // Geniş haritada okunaklı keşif açısı (yılanı akıcı biçimde tepeden izler)
+                float fit = Mathf.Max(1f, 1.15f / Mathf.Max(0.35f, cam.aspect));
+                look = new Vector3(head.x, 0f, head.z) + snake.Forward * 4.5f;
+                pos = look + new Vector3(0f, 34f, -18f) * fit;
             }
             else
             {
                 pos = head - snake.Forward * distance + Vector3.up * height;
-                look = head + snake.Forward * 3.2f + Vector3.up * 0.25f;
+                look = head + snake.Forward * 3.8f + Vector3.up * 0.3f;
             }
         }
 
         private void LateUpdate()
         {
             if (snake == null) return;
-            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             if (dt <= 0f) return;
 
             Vector3 targetPos, targetLook;
@@ -111,8 +114,8 @@ namespace Snake3D
 
             transform.position = position + shakeOffset;
             transform.rotation = Quaternion.LookRotation(lookPoint - position) * Quaternion.Euler(0f, 0f, roll);
-            float boostFov = snake.Boosting ? 7.5f : 0f;
-            float k = 1f - Mathf.Exp(-7f * dt);
+            float boostFov = snake.StrikeActive ? 13f : (snake.Boosting ? 7f : 0f);
+            float k = 1f - Mathf.Exp(-8f * dt);
             fov = Mathf.Lerp(fov, fieldOfView + boostFov, k);
             cam.fieldOfView = fov - punch * 0.28f;
         }

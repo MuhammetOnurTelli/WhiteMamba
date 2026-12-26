@@ -5,13 +5,13 @@ using UnityEngine.Rendering;
 namespace Snake3D
 {
     /// <summary>
-    /// Her 5 yemde yeni biyom teması (gerçek PBR zemin + HDRI gökyüzü + atmosfer + ortam parçacıkları)
-    /// ve yontulmuş dikenli obsidyen tehlike küresi.
+    /// Her 6 avda yeni av kademesi / biyom atmosferi (geniş haritada yön anıtlarının
+    /// uzaktan seçilebilmesi için dengeli sis) ve devriye gezen dikenli tehlike küreleri.
     /// </summary>
     public class Levels : MonoBehaviour
     {
-        private const int FoodPerLevel = 5;
-        private const int MaxHazards = 6;
+        private const int PreyPerLevel = 6;
+        private const int MaxHazards = 8;
         private const float WarmUp = 2f;
 
         public string CurrentBiomeName { get; private set; }
@@ -56,7 +56,7 @@ namespace Snake3D
                     sunIntensity = 1.35f,
                     ambientColor = new Color(0.30f, 0.36f, 0.30f),
                     fogColor = new Color(0.36f, 0.44f, 0.38f),
-                    fogDensity = 0.0085f,
+                    fogDensity = 0.0046f,
                     skyExposure = 1.05f,
                     fallbackTop = new Color(0.14f, 0.25f, 0.34f),
                     fallbackHorizon = new Color(0.45f, 0.52f, 0.44f)
@@ -79,7 +79,7 @@ namespace Snake3D
                     sunIntensity = 1.65f,
                     ambientColor = new Color(0.46f, 0.38f, 0.28f),
                     fogColor = new Color(0.76f, 0.62f, 0.44f),
-                    fogDensity = 0.0075f,
+                    fogDensity = 0.0042f,
                     skyExposure = 1.1f,
                     fallbackTop = new Color(0.24f, 0.44f, 0.72f),
                     fallbackHorizon = new Color(0.84f, 0.66f, 0.44f)
@@ -102,7 +102,7 @@ namespace Snake3D
                     sunIntensity = 1.25f,
                     ambientColor = new Color(0.42f, 0.50f, 0.62f),
                     fogColor = new Color(0.68f, 0.78f, 0.88f),
-                    fogDensity = 0.0095f,
+                    fogDensity = 0.0052f,
                     skyExposure = 1.0f,
                     fallbackTop = new Color(0.28f, 0.46f, 0.70f),
                     fallbackHorizon = new Color(0.74f, 0.84f, 0.94f)
@@ -125,7 +125,7 @@ namespace Snake3D
                     sunIntensity = 1.35f,
                     ambientColor = new Color(0.32f, 0.15f, 0.12f),
                     fogColor = new Color(0.28f, 0.10f, 0.07f),
-                    fogDensity = 0.0115f,
+                    fogDensity = 0.0068f,
                     skyExposure = 0.85f,
                     fallbackTop = new Color(0.14f, 0.06f, 0.09f),
                     fallbackHorizon = new Color(0.62f, 0.22f, 0.10f)
@@ -151,7 +151,7 @@ namespace Snake3D
             fx = fxRef;
             customHazardPrefab = hazardPrefab;
 
-            hazardSpikeMesh = VisualFactory.CreateIcosphereMesh("SpikedHazardMesh", 0.52f, 3, 0.04f, 0.16f, 9);
+            hazardSpikeMesh = VisualFactory.CreateIcosphereMesh("SpikedHazardMesh", 0.56f, 3, 0.04f, 0.16f, 9);
             hazardShellMat = VisualFactory.CreatePBRMaterial("Textures/Rock/rock", new Color(0.24f, 0.22f, 0.26f), 0.55f, 0.65f, 1.3f, Vector2.one, new Color(1f, 0.18f, 0.06f), 0.35f);
             hazardCoreMat = VisualFactory.CreateMaterial(new Color(1f, 0.24f, 0.08f), 2.4f, 0.85f);
             warnRingMat = VisualFactory.CreateMaterial(new Color(1f, 0.30f, 0.12f), 1.6f, 0.4f);
@@ -170,14 +170,13 @@ namespace Snake3D
 
         public void OnFood(Vector3 head)
         {
-            if (++eaten % FoodPerLevel != 0) return;
+            if (++eaten % PreyPerLevel != 0) return;
             level++;
             bannerTimer = 2.8f;
             ApplyTheme(false);
             if (level <= MaxHazards) Spawn(level - 1, head);
         }
 
-        /// <summary>Yılan bir tehlikeye çarptıysa true döner.</summary>
         public bool Tick(float dt, Vector3 head)
         {
             if (bannerTimer > 0f) bannerTimer -= dt;
@@ -185,7 +184,7 @@ namespace Snake3D
             {
                 if (!h.t.gameObject.activeSelf) continue;
                 h.age += dt;
-                h.t.position = h.center + h.axis * (Mathf.Sin(h.age * 1.2f) * 4f);
+                h.t.position = h.center + h.axis * (Mathf.Sin(h.age * 1.05f) * 7f);
                 Transform visual = h.t.GetChild(0);
                 visual.Rotate(38f * dt, 85f * dt, 18f * dt);
 
@@ -210,7 +209,7 @@ namespace Snake3D
 
                 Vector3 d = h.t.position - head;
                 d.y = 0f;
-                if (!safe && d.sqrMagnitude < 1.12f * 1.12f) return true;
+                if (!safe && d.sqrMagnitude < 1.18f * 1.18f) return true;
             }
             return false;
         }
@@ -225,7 +224,7 @@ namespace Snake3D
                 var visual = new GameObject("Visual").transform;
                 visual.SetParent(root, false);
 
-                var custom = VisualFactory.InstantiateNormalizedModel(null, visual, 1.25f, false, null, customHazardPrefab);
+                var custom = VisualFactory.InstantiateNormalizedModel(null, visual, 1.35f, false, null, customHazardPrefab);
                 if (custom == null)
                 {
                     var shell = new GameObject("ObsidianSpikes");
@@ -246,18 +245,23 @@ namespace Snake3D
                 var glow = root.gameObject.AddComponent<Light>();
                 glow.type = LightType.Point;
                 glow.color = new Color(1f, 0.28f, 0.1f);
-                glow.range = 4.2f;
+                glow.range = 4.6f;
                 glow.intensity = 1.6f;
 
                 hazards.Add(new Hazard { t = root, warnRing = warn.transform });
             }
 
             var h = hazards[index];
-            float range = arena.HalfSize - 6f;
+            float range = arena.HalfSize - 10f;
             for (int i = 0; i < 24; i++)
             {
-                h.center = new Vector3(Random.Range(-range, range), 0.65f, Random.Range(-range, range));
-                if ((h.center - head).sqrMagnitude > 100f) break;
+                Vector3 candidate = new Vector3(Random.Range(-range, range), 0.7f, Random.Range(-range, range));
+                if (!arena.IsBlocked(candidate, 1.6f) && (candidate - head).sqrMagnitude > 225f)
+                {
+                    h.center = candidate;
+                    break;
+                }
+                h.center = candidate;
             }
             h.axis = index % 2 == 0 ? Vector3.right : Vector3.forward;
             h.age = 0f;

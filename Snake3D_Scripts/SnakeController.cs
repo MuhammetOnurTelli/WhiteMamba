@@ -4,22 +4,31 @@ using UnityEngine;
 namespace Snake3D
 {
     /// <summary>
-    /// Sürekli hareket, boost, yol geçmişi ile kesintisiz organik gövde takibi ve çarpışma.
-    /// Çarpışmalar matematiksel olarak korunur; görsel artık gerçekçi PBR tüp gövde ve yontulmuş engerek başıdır.
+    /// Sürekli hareket, açlık/stamina döngüsü, atılma (Strike/Lunge), yol geçmişi ile
+    /// kesintisiz organik gövde takibi ve SpatialGrid tabanlı çarpışma.
     /// </summary>
     public class SnakeController : MonoBehaviour
     {
         [Header("Hareket")]
-        public float baseSpeed = 7f;
-        public float speedPerSegment = 0.06f;
-        public float maxSpeed = 11f;
-        public float turnSpeed = 170f;
+        public float baseSpeed = 7.4f;
+        public float speedPerSegment = 0.05f;
+        public float maxSpeed = 11.8f;
+        public float turnSpeed = 165f;
         public float turnResponse = 12f;
 
-        [Header("Boost")]
-        public float boostMultiplier = 1.6f;
-        public float boostDrain = 0.45f;
-        public float boostRegen = 0.2f;
+        [Header("Boost & Strike (Atılma)")]
+        public float boostMultiplier = 1.55f;
+        public float boostDrain = 0.36f;
+        public float boostRegen = 0.24f;
+        public float strikeMultiplier = 2.15f;
+        public float strikeDuration = 0.28f;
+        public float strikeCooldown = 1.6f;
+        public float strikeStaminaCost = 0.18f;
+        public float strikeCaptureBonus = 0.48f;
+
+        [Header("Açlık Döngüsü")]
+        public float hungerDrainPerSecond = 0.020f;
+        public float boostHungerMultiplier = 1.40f;
 
         [Header("Gövde")]
         public float segmentSpacing = 0.55f;
@@ -33,8 +42,17 @@ namespace Snake3D
         public Vector3 Forward { get; private set; }
         public Vector3 TailPosition { get; private set; }
         public float Stamina { get; private set; }
+        public float Hunger { get; private set; }
         public float SmoothedTurn { get; private set; }
         public bool Boosting { get; private set; }
+        public bool StrikeActive { get { return strikeTimer > 0f; } }
+        public bool JustStruck { get; private set; }
+        public bool Starved { get; private set; }
+        public float StrikeCooldownProgress
+        {
+            get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
+        }
+        public float CurrentCaptureBonus { get { return StrikeActive ? strikeCaptureBonus : 0f; } }
         public int Length { get { return activeCount + 1; } }
 
         private const float HeadHeight = 0.46f;
@@ -49,7 +67,6 @@ namespace Snake3D
         private Vector3[] path;
         private int newest;
 
-        // Mantıksal omurga noktaları (tünellemesiz çarpışma & IsNear için)
         private readonly List<Vector3> spinePoints = new List<Vector3>();
         private readonly List<float> spineRadii = new List<float>();
         private readonly List<float> bornAt = new List<float>();
@@ -62,6 +79,9 @@ namespace Snake3D
         private float bonusBoostTime;
         private float displayLength;
         private float targetMouthOpen;
+        private float strikeTimer;
+        private float strikeCdTimer;
+        private bool prevBoostInput;
         private bool exhausted;
 
         private Material skinMat;
@@ -106,8 +126,14 @@ namespace Snake3D
             Forward = Vector3.forward;
             SmoothedTurn = 0f;
             Stamina = 1f;
+            Hunger = 1f;
             exhausted = false;
             Boosting = false;
+            Starved = false;
+            JustStruck = false;
+            strikeTimer = 0f;
+            strikeCdTimer = 0f;
+            prevBoostInput = false;
             bonusBoostTime = 0f;
             clock = 0f;
             targetMouthOpen = 0f;
@@ -143,6 +169,11 @@ namespace Snake3D
             }
         }
 
+        public void RestoreHunger(float amount)
+        {
+            Hunger = Mathf.Clamp01(Hunger + amount);
+        }
+
         public void PlayEatWave()
         {
             waves[nextWave] = clock;
@@ -151,40 +182,78 @@ namespace Snake3D
 
         public void GiveBonusBoost(float seconds)
         {
-            bonusBoostTime = seconds;
+            bonusBoostTime = Mathf.Max(bonusBoostTime, seconds);
             Stamina = 1f;
             exhausted = false;
+            strikeCdTimer = 0f;
         }
 
-        /// <summary>Yem yaklaşırken çenenin doğal biçimde açılması için en yakın yem pozisyonunu bildirir.</summary>
-        public void UpdateMouthForFood(Vector3 foodPos)
+        /// <summary>Av yaklaşırken çenenin doğal biçimde açılması için en yakın av pozisyonunu bildirir.</summary>
+        public void UpdateMouthForFood(Vector3 preyPos)
         {
-            Vector3 d = foodPos - Head.position;
+            if (StrikeActive)
+            {
+                targetMouthOpen = 1f;
+                return;
+            }
+            Vector3 d = preyPos - Head.position;
             d.y = 0f;
             float dist = d.magnitude;
-            if (dist < 4.5f && Vector3.Dot(Forward, d.normalized) > 0.35f)
-                targetMouthOpen = Mathf.Clamp01(1f - (dist - 0.8f) / 3.7f);
+            if (dist < 6.0f && dist > 0.01f && Vector3.Dot(Forward, d / dist) > 0.30f)
+                targetMouthOpen = Mathf.Clamp01(1f - (dist - 0.9f) / 5.1f);
             else
                 targetMouthOpen = 0f;
         }
 
-        /// <summary>Bir kare ilerletir. Çarpışma olursa false döner.</summary>
+        /// <summary>Bir kare ilerletir. Çarpışma veya açlık tükenmesinde false döner.</summary>
         public bool Tick(float dt, float turnInput, bool boostInput)
         {
             clock += dt;
+            JustStruck = false;
+            Starved = false;
+
+            if (strikeCdTimer > 0f) strikeCdTimer = Mathf.Max(0f, strikeCdTimer - dt);
+            if (strikeTimer > 0f) strikeTimer = Mathf.Max(0f, strikeTimer - dt);
+
+            bool boostPressedEdge = boostInput && !prevBoostInput;
+            prevBoostInput = boostInput;
+
+            if (boostPressedEdge && strikeCdTimer <= 0f && Stamina >= strikeStaminaCost && !exhausted)
+            {
+                strikeTimer = strikeDuration;
+                strikeCdTimer = strikeCooldown;
+                Stamina = Mathf.Max(0f, Stamina - strikeStaminaCost);
+                JustStruck = true;
+            }
 
             if (exhausted && !boostInput) exhausted = false;
-            Boosting = boostInput && !exhausted && Stamina > 0f;
-            if (Boosting)
+            Boosting = StrikeActive || (boostInput && !exhausted && Stamina > 0f);
+            if (!StrikeActive)
             {
-                Stamina = Mathf.Max(0f, Stamina - boostDrain * dt);
-                if (Stamina <= 0f) exhausted = true;
+                if (Boosting)
+                {
+                    Stamina = Mathf.Max(0f, Stamina - boostDrain * dt);
+                    if (Stamina <= 0f) exhausted = true;
+                }
+                else
+                {
+                    Stamina = Mathf.Min(1f, Stamina + boostRegen * dt);
+                }
             }
-            else Stamina = Mathf.Min(1f, Stamina + boostRegen * dt);
+
+            // Açlık yavaşça azalır; atılma/boost sırasında biraz daha hızlı tükenir.
+            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f);
+            Hunger = Mathf.Max(0f, Hunger - drain * dt);
+            if (Hunger <= 0f)
+            {
+                Starved = true;
+                return false;
+            }
 
             float speed = Mathf.Min(maxSpeed, baseSpeed + speedPerSegment * (activeCount - startSegments));
-            if (Boosting) speed *= boostMultiplier;
-            if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.25f; }
+            if (StrikeActive) speed *= strikeMultiplier;
+            else if (Boosting) speed *= boostMultiplier;
+            if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.22f; }
 
             int steps = Mathf.Max(1, Mathf.CeilToInt(dt / MaxSubStep));
             float step = dt / steps;
@@ -199,10 +268,9 @@ namespace Snake3D
                 alive = !HitsSomething();
             }
 
-            // Canlı yatış (banking) + çok hafif nefes/sürünme baş salınımı
-            float headLift = Mathf.Sin(clock * 6f) * 0.025f;
+            float headLift = Mathf.Sin(clock * 6f) * 0.025f + (StrikeActive ? 0.10f : 0f);
             Head.position = new Vector3(Head.position.x, HeadHeight + headLift, Head.position.z);
-            Head.rotation = Quaternion.LookRotation(Forward, Vector3.up) * Quaternion.Euler(0f, 0f, -SmoothedTurn * 9f);
+            Head.rotation = Quaternion.LookRotation(Forward, Vector3.up) * Quaternion.Euler(StrikeActive ? -6f : 0f, 0f, -SmoothedTurn * 9f);
 
             UpdateBody(dt);
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
@@ -287,7 +355,6 @@ namespace Snake3D
             return false;
         }
 
-        /// <summary>Nokta yılana verilen mesafeden yakın mı? (yem yerleştirme için)</summary>
         public bool IsNear(Vector3 p, float distance)
         {
             float sq = distance * distance;

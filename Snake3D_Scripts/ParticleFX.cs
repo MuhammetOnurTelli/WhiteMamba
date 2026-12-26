@@ -4,13 +4,14 @@ using UnityEngine.Rendering;
 namespace Snake3D
 {
     /// <summary>
-    /// Havuzlanmış organik parçacık efektleri, biyoma duyarlı ortam parçacıkları (polen/kum/kar/kor)
-    /// ve boost sırasında kuyruktan yükselen toz/kıvılcım izi.
+    /// Havuzlanmış organik parçacık efektleri: av yakalama patlamaları, koşan av toz izleri,
+    /// atılma (Strike) şok tozları ve oyuncu etrafında kayan biyom atmosfer parçacıkları.
     /// </summary>
     public class ParticleFX : MonoBehaviour
     {
-        private const int BurstPool = 180;
-        private const int MoteCount = 70;
+        private const int BurstPool = 220;
+        private const int MoteCount = 72;
+        private const float MoteBoxHalf = 24f;
 
         private class Bit
         {
@@ -22,21 +23,21 @@ namespace Snake3D
 
         private readonly Bit[] bits = new Bit[BurstPool];
         private readonly Transform[] motes = new Transform[MoteCount];
-        private readonly Vector3[] moteHome = new Vector3[MoteCount];
-        private Material foodMat, goldMat, crashMat, dustMat, moteMat;
+        private readonly Vector3[] moteOffset = new Vector3[MoteCount];
+        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, moteMat;
         private int next;
         private float clock;
-        private float arenaHalf;
         private float trailTimer;
         private bool risingEmbers;
 
         public void Init(float arenaHalfSize)
         {
-            arenaHalf = arenaHalfSize;
-            foodMat = VisualFactory.CreateMaterial(new Color(0.95f, 0.25f, 0.16f), 1.4f, 0.7f);
-            goldMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.80f, 0.18f), 2.4f, 0.9f, 0.9f);
+            foodMat = VisualFactory.CreateMaterial(new Color(0.95f, 0.34f, 0.24f), 1.3f, 0.7f);
+            goldMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.82f, 0.18f), 2.5f, 0.9f, 0.9f);
+            boarMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.56f, 0.24f), 1.6f, 0.6f);
             crashMat = VisualFactory.CreateMaterial(new Color(0.32f, 0.68f, 0.24f), 0.7f, 0.6f);
-            dustMat = VisualFactory.CreateMaterial(new Color(0.65f, 0.58f, 0.48f), 0.15f, 0.15f);
+            dustMat = VisualFactory.CreateMaterial(new Color(0.72f, 0.64f, 0.52f), 0.12f, 0.12f);
+            strikeMat = VisualFactory.CreateMaterial(new Color(0.45f, 0.95f, 0.78f), 1.7f, 0.6f);
             moteMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.98f, 0.58f), 1.25f, 0.4f);
 
             for (int i = 0; i < BurstPool; i++)
@@ -51,12 +52,12 @@ namespace Snake3D
             for (int i = 0; i < MoteCount; i++)
             {
                 motes[i] = Create("Mote", moteMat, PrimitiveType.Sphere).transform;
-                motes[i].localScale = Vector3.one * Random.Range(0.05f, 0.11f);
-                moteHome[i] = new Vector3(
-                    Random.Range(-arenaHalfSize * 1.15f, arenaHalfSize * 1.15f),
-                    Random.Range(0.6f, 5.5f),
-                    Random.Range(-arenaHalfSize * 1.15f, arenaHalfSize * 1.15f));
-                motes[i].position = moteHome[i];
+                motes[i].localScale = Vector3.one * Random.Range(0.05f, 0.12f);
+                moteOffset[i] = new Vector3(
+                    Random.Range(-MoteBoxHalf, MoteBoxHalf),
+                    Random.Range(0.6f, 6.2f),
+                    Random.Range(-MoteBoxHalf, MoteBoxHalf));
+                motes[i].position = moteOffset[i];
             }
         }
 
@@ -72,7 +73,7 @@ namespace Snake3D
             }
             if (dustMat != null)
             {
-                Color d = Color.Lerp(particleColor, new Color(0.45f, 0.40f, 0.34f), 0.65f);
+                Color d = Color.Lerp(particleColor, new Color(0.50f, 0.44f, 0.36f), 0.68f);
                 if (dustMat.HasProperty("_BaseColor")) dustMat.SetColor("_BaseColor", d);
                 if (dustMat.HasProperty("_Color")) dustMat.SetColor("_Color", d);
             }
@@ -88,8 +89,51 @@ namespace Snake3D
         }
 
         public void Food(Vector3 position) { Burst(position, foodMat, 26, 6.5f, 13f, 0.10f, 0.22f); }
-        public void Golden(Vector3 position) { Burst(position, goldMat, 52, 9.0f, 11f, 0.10f, 0.25f); }
+        public void Golden(Vector3 position) { Burst(position, goldMat, 58, 9.5f, 10.5f, 0.12f, 0.28f); }
         public void Crash(Vector3 position) { Burst(position, crashMat, 65, 8.5f, 14f, 0.12f, 0.28f); }
+
+        public void PreyCatch(Vector3 position, PreyArchetype archetype)
+        {
+            if (archetype == PreyArchetype.GoldenStag) Golden(position);
+            else if (archetype == PreyArchetype.Boar) Burst(position, boarMat, 42, 8.2f, 12.5f, 0.12f, 0.26f);
+            else Burst(position, foodMat, 28, 6.8f, 13f, 0.10f, 0.22f);
+        }
+
+        public void PreyDust(Vector3 pos)
+        {
+            for (int n = 0; n < 3; n++)
+            {
+                Bit bit = bits[next];
+                next = (next + 1) % BurstPool;
+                bit.velocity = new Vector3(Random.Range(-1.1f, 1.1f), Random.Range(0.7f, 1.6f), Random.Range(-1.1f, 1.1f));
+                bit.gravity = 2.6f;
+                bit.maxLife = bit.life = Random.Range(0.28f, 0.48f);
+                bit.size = Random.Range(0.10f, 0.18f);
+                bit.r.sharedMaterial = dustMat;
+                bit.t.position = new Vector3(pos.x, 0.12f, pos.z);
+                bit.t.localScale = Vector3.one * bit.size;
+                bit.t.gameObject.SetActive(true);
+            }
+        }
+
+        public void StrikeBurst(Vector3 pos, Vector3 forward)
+        {
+            for (int n = 0; n < 18; n++)
+            {
+                Bit bit = bits[next];
+                next = (next + 1) % BurstPool;
+                Vector3 spread = (-forward + Random.onUnitSphere * 0.65f).normalized;
+                spread.y = Mathf.Abs(spread.y) * 0.5f + 0.15f;
+                bit.velocity = spread * Random.Range(3.5f, 7.5f);
+                bit.gravity = 7.5f;
+                bit.maxLife = bit.life = Random.Range(0.22f, 0.42f);
+                bit.size = Random.Range(0.09f, 0.19f);
+                bit.r.sharedMaterial = (n % 3 == 0) ? strikeMat : dustMat;
+                bit.t.position = new Vector3(pos.x, 0.25f, pos.z);
+                bit.t.localScale = Vector3.one * bit.size;
+                bit.t.gameObject.SetActive(true);
+            }
+        }
 
         public void EmitBoostDust(Vector3 pos, float dt)
         {
@@ -137,7 +181,7 @@ namespace Snake3D
             }
         }
 
-        public void Tick(float dt)
+        public void Tick(float dt, Vector3 focusPos)
         {
             clock += dt;
 
@@ -163,32 +207,26 @@ namespace Snake3D
                 bit.t.localScale = Vector3.one * (bit.size * (bit.life / bit.maxLife));
             }
 
+            // Ortam parçacıklarını geniş haritada oyuncu etrafında sürekli sarmala
+            float span = MoteBoxHalf * 2f;
             for (int i = 0; i < MoteCount; i++)
             {
                 float p = clock * 0.45f + i * 1.13f;
-                if (risingEmbers)
-                {
-                    float y = Mathf.Repeat(moteHome[i].y + clock * (0.9f + (i % 5) * 0.25f), 6.2f) + 0.3f;
-                    motes[i].position = new Vector3(
-                        moteHome[i].x + Mathf.Sin(p) * 0.8f,
-                        y,
-                        moteHome[i].z + Mathf.Cos(p * 0.8f) * 0.8f);
-                }
-                else
-                {
-                    motes[i].position = moteHome[i] + new Vector3(
-                        Mathf.Sin(p) * 1.1f,
-                        Mathf.Sin(p * 1.5f) * 0.55f,
-                        Mathf.Cos(p * 0.7f) * 1.1f);
-                }
-                float wrap = arenaHalf * 1.2f;
-                if (motes[i].position.x > wrap) moteHome[i].x -= wrap * 2f;
+                Vector3 o = moteOffset[i];
+                float dx = Mathf.Repeat(o.x - focusPos.x + MoteBoxHalf, span) - MoteBoxHalf;
+                float dz = Mathf.Repeat(o.z - focusPos.z + MoteBoxHalf, span) - MoteBoxHalf;
+                float wx = focusPos.x + dx + Mathf.Sin(p) * 1.1f;
+                float wz = focusPos.z + dz + Mathf.Cos(p * 0.7f) * 1.1f;
+                float wy = risingEmbers
+                    ? Mathf.Repeat(o.y + clock * (0.9f + (i % 5) * 0.25f), 6.2f) + 0.3f
+                    : o.y + Mathf.Sin(p * 1.5f) * 0.55f;
+                motes[i].position = new Vector3(wx, wy, wz);
             }
         }
 
         private void OnDestroy()
         {
-            Material[] mats = { foodMat, goldMat, crashMat, dustMat, moteMat };
+            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, moteMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }

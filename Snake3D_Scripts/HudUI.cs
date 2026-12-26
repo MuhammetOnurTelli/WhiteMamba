@@ -3,13 +3,19 @@ using UnityEngine;
 namespace Snake3D
 {
     /// <summary>
-    /// Kurulumsuz, koyu cam (glassmorphism) kart tasarımlı ve her ekran oranına uyum sağlayan modern HUD.
+    /// Geniş av haritası HUD'u: koyu cam paneller, Açlık/Enerji/Atılma çubukları,
+    /// bölge & sınır uyarısı, üst pusula şeridi ve sağ alt minimap.
     /// </summary>
     public class HudUI : MonoBehaviour
     {
         private GameManager game;
-        private GUIStyle label, valueStyle, title, subStyle, btnStyle, badgeStyle;
-        private Texture2D panelTex, btnTex, btnHoverTex, barBgTex, barFillTex, barBoostTex, accentTex;
+        private GUIStyle label, valueStyle, title, subStyle, btnStyle, badgeStyle, compassStyle, catchStyle;
+        private Texture2D panelTex, btnTex, btnHoverTex, barBgTex;
+        private Texture2D staminaTex, boostTex, hungerOkTex, hungerLowTex, accentTex, warnTex;
+        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake;
+
+        private static readonly string[] CardinalLabels = { "K", "D", "G", "B" };
+        private static readonly Vector3[] CardinalDirs = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
 
         public void Init(GameManager manager)
         {
@@ -18,61 +24,44 @@ namespace Snake3D
             btnTex = MakeRoundedTex(48, 36, 10, new Color(0.08f, 0.11f, 0.14f, 0.78f), new Color(1f, 1f, 1f, 0.18f));
             btnHoverTex = MakeRoundedTex(48, 36, 10, new Color(0.14f, 0.24f, 0.26f, 0.88f), new Color(0.32f, 0.92f, 0.74f, 0.55f));
             barBgTex = MakeSolid(new Color(1f, 1f, 1f, 0.14f));
-            barFillTex = MakeSolid(new Color(0.24f, 0.88f, 0.68f, 0.95f));
-            barBoostTex = MakeSolid(new Color(1.0f, 0.76f, 0.22f, 0.98f));
+            staminaTex = MakeSolid(new Color(0.24f, 0.88f, 0.68f, 0.95f));
+            boostTex = MakeSolid(new Color(1.0f, 0.76f, 0.22f, 0.98f));
+            hungerOkTex = MakeSolid(new Color(0.95f, 0.54f, 0.20f, 0.96f));
+            hungerLowTex = MakeSolid(new Color(0.98f, 0.22f, 0.18f, 0.98f));
             accentTex = MakeSolid(new Color(0.28f, 0.90f, 0.68f, 0.85f));
+            warnTex = MakeSolid(new Color(0.95f, 0.28f, 0.16f, 0.90f));
+            dotWhite = MakeSolid(Color.white);
+            dotGold = MakeSolid(new Color(1f, 0.84f, 0.20f, 1f));
+            dotRiver = MakeSolid(new Color(0.20f, 0.66f, 0.82f, 0.70f));
+            dotLandmark = MakeSolid(new Color(0.36f, 0.92f, 0.82f, 0.90f));
+            dotSnake = MakeSolid(new Color(0.45f, 1f, 0.45f, 1f));
         }
 
         private void EnsureStyles()
         {
             if (label != null) return;
-            label = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 15,
-                fontStyle = FontStyle.Normal,
-                alignment = TextAnchor.MiddleLeft
-            };
+            label = new GUIStyle(GUI.skin.label) { fontSize = 13, alignment = TextAnchor.MiddleLeft };
             label.normal.textColor = new Color(0.76f, 0.82f, 0.84f);
 
-            valueStyle = new GUIStyle(label)
-            {
-                fontSize = 21,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleRight
-            };
+            valueStyle = new GUIStyle(label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
             valueStyle.normal.textColor = Color.white;
 
-            badgeStyle = new GUIStyle(label)
-            {
-                fontSize = 14,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            badgeStyle = new GUIStyle(label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             badgeStyle.normal.textColor = new Color(0.95f, 0.98f, 0.96f);
 
-            title = new GUIStyle(label)
-            {
-                fontSize = 54,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            compassStyle = new GUIStyle(label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            compassStyle.normal.textColor = new Color(0.92f, 0.96f, 0.95f);
+
+            catchStyle = new GUIStyle(label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            catchStyle.normal.textColor = new Color(1.0f, 0.92f, 0.56f);
+
+            title = new GUIStyle(label) { fontSize = 52, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             title.normal.textColor = Color.white;
 
-            subStyle = new GUIStyle(label)
-            {
-                fontSize = 18,
-                fontStyle = FontStyle.Normal,
-                alignment = TextAnchor.MiddleCenter,
-                wordWrap = true
-            };
+            subStyle = new GUIStyle(label) { fontSize = 17, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             subStyle.normal.textColor = new Color(0.84f, 0.89f, 0.90f);
 
-            btnStyle = new GUIStyle(GUI.skin.button)
-            {
-                fontSize = 15,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            btnStyle = new GUIStyle(GUI.skin.button) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             btnStyle.normal.background = btnTex;
             btnStyle.hover.background = btnHoverTex;
             btnStyle.active.background = btnHoverTex;
@@ -84,7 +73,7 @@ namespace Snake3D
 
         private void OnGUI()
         {
-            if (game == null) return;
+            if (game == null || game.Snake == null) return;
             EnsureStyles();
 
             float scale = Mathf.Max(0.45f, Mathf.Min(Screen.height / 720f, Screen.width / 720f));
@@ -93,101 +82,243 @@ namespace Snake3D
             Matrix4x4 old = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
 
-            // Sol üst skor/istatistik kartı
-            var card = new Rect(16, 16, 232, 168);
-            DrawPanel(card);
-            GUI.DrawTexture(new Rect(card.x + 14, card.y + 12, card.width - 28, 2), accentTex);
+            DrawStatsCard();
+            DrawTopCompass(w);
+            DrawMinimap(w, h);
 
-            Row(card, 22, "SKOR", game.Score.ToString());
-            Row(card, 50, "EN İYİ", game.HighScore.ToString());
-            Row(card, 78, "UZUNLUK", game.Snake.Length.ToString());
-            Row(card, 106, "KOMBO", "x" + game.Combo);
+            // Orta üst: yakalama bildirimi & sınır uyarısı & biyom geçiş afişi
+            if (game.LastCatchTimer > 0f && !string.IsNullOrEmpty(game.LastCatchLabel))
+            {
+                Color prev = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(game.LastCatchTimer));
+                GUI.Label(new Rect(w * 0.5f - 180, 96, 360, 32), game.LastCatchLabel, catchStyle);
+                GUI.color = prev;
+            }
 
-            // Stamina çubuğu
-            GUI.Label(new Rect(card.x + 16, card.y + 131, 90, 18), game.Snake.Boosting ? "HIZLANMA!" : "ENERJİ", label);
-            DrawBar(new Rect(card.x + 16, card.y + 150, card.width - 32, 8), game.Snake.Stamina, game.Snake.Boosting);
+            if (game.State == GameState.Playing && game.BoundaryWarning > 0.12f)
+            {
+                float pulse = 0.65f + Mathf.Sin(Time.unscaledTime * 8f) * 0.35f;
+                Color prev = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(game.BoundaryWarning) * pulse);
+                var wr = new Rect(w * 0.5f - 135, 130, 270, 30);
+                GUI.DrawTexture(wr, panelTex);
+                GUI.DrawTexture(new Rect(wr.x + 12, wr.y + 26, wr.width - 24, 2), warnTex);
+                GUI.Label(wr, "⚠ KANYON SINIRI", badgeStyle);
+                GUI.color = prev;
+            }
 
-            // Orta üst biyom rozeti
             if (game.Levels != null)
             {
-                var badge = new Rect(w * 0.5f - 108, 16, 216, 36);
-                DrawPanel(badge);
-                GUI.Label(badge, "Bölüm " + game.Levels.CurrentLevelNumber + "  •  " + game.Levels.CurrentBiomeName, badgeStyle);
-
                 float alpha = game.Levels.BannerAlpha;
                 if (alpha > 0.01f)
                 {
                     Color prev = GUI.color;
                     GUI.color = new Color(1f, 1f, 1f, alpha);
-                    var bRect = new Rect(w * 0.5f - 220, h * 0.16f, 440, 68);
-                    DrawPanel(bRect);
-                    var bStyle = new GUIStyle(title) { fontSize = 32 };
-                    GUI.Label(bRect, "Bölüm " + game.Levels.CurrentLevelNumber + ": " + game.Levels.CurrentBiomeName, bStyle);
+                    var bRect = new Rect(w * 0.5f - 220, h * 0.24f, 440, 64);
+                    GUI.DrawTexture(bRect, panelTex);
+                    var bStyle = new GUIStyle(title) { fontSize = 30 };
+                    GUI.Label(bRect, "Kademe " + game.Levels.CurrentLevelNumber + ": " + game.Levels.CurrentBiomeName, bStyle);
                     GUI.color = prev;
                 }
             }
 
-            // Sağ üst kontrol düğmeleri
+            // Sağ üst düğmeler
             InputReader.BlockedCorner = new Vector2(188f, 126f) * scale;
-            if (GUI.Button(new Rect(w - 172, 16, 156, 40), game.Muted ? "Ses: Kapalı (M)" : "Ses: Açık (M)", btnStyle))
+            if (GUI.Button(new Rect(w - 172, 16, 156, 38), game.Muted ? "Ses: Kapalı (M)" : "Ses: Açık (M)", btnStyle))
             {
                 game.ToggleMute();
                 GUIUtility.keyboardControl = 0;
             }
-
             if ((game.State == GameState.Playing || game.State == GameState.Paused)
-                && GUI.Button(new Rect(w - 172, 64, 156, 40), game.State == GameState.Paused ? "Devam (P)" : "Duraklat (P)", btnStyle))
+                && GUI.Button(new Rect(w - 172, 62, 156, 38), game.State == GameState.Paused ? "Devam (P)" : "Duraklat (P)", btnStyle))
             {
                 game.TogglePause();
                 GUIUtility.keyboardControl = 0;
             }
 
-            // Durum kartları
+            DrawStateOverlay(w, h);
+            GUI.matrix = old;
+        }
+
+        private void DrawStatsCard()
+        {
+            var card = new Rect(16, 16, 238, 224);
+            GUI.DrawTexture(card, panelTex);
+            GUI.DrawTexture(new Rect(card.x + 14, card.y + 11, card.width - 28, 2), accentTex);
+
+            Row(card, 18, "SKOR", game.Score.ToString());
+            Row(card, 42, "EN İYİ", game.HighScore.ToString());
+            Row(card, 66, "AVLANAN", game.PreyHunted.ToString());
+            Row(card, 90, "UZUNLUK", game.Snake.Length.ToString());
+            Row(card, 114, "KOMBO", "x" + game.Combo);
+
+            // Açlık çubuğu
+            bool lowHunger = game.Snake.Hunger < 0.28f;
+            float blink = lowHunger ? (0.65f + Mathf.Sin(Time.unscaledTime * 10f) * 0.35f) : 1f;
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, blink);
+            GUI.Label(new Rect(card.x + 16, card.y + 140, 120, 18), lowHunger ? "AÇLIK KRİTİK!" : "AÇLIK", label);
+            DrawBar(new Rect(card.x + 16, card.y + 158, card.width - 32, 8), game.Snake.Hunger, lowHunger ? hungerLowTex : hungerOkTex);
+            GUI.color = prev;
+
+            // Enerji / Atılma (Strike) çubuğu
+            string staminaLabel = game.Snake.StrikeActive
+                ? "ATILMA!"
+                : (game.Snake.StrikeCooldownProgress >= 1f ? "ENERJİ  •  HAMLE HAZIR" : "ENERJİ");
+            GUI.Label(new Rect(card.x + 16, card.y + 174, card.width - 32, 18), staminaLabel, label);
+            DrawBar(new Rect(card.x + 16, card.y + 192, card.width - 32, 8), game.Snake.Stamina, game.Snake.Boosting ? boostTex : staminaTex);
+            DrawBar(new Rect(card.x + 16, card.y + 204, card.width - 32, 3), game.Snake.StrikeCooldownProgress, boostTex);
+        }
+
+        private void DrawTopCompass(float w)
+        {
+            var bar = new Rect(w * 0.5f - 190, 16, 380, 40);
+            GUI.DrawTexture(bar, panelTex);
+
+            Vector3 fwd = game.Snake.Forward;
+            float halfW = bar.width * 0.44f;
+            float cx = bar.x + bar.width * 0.5f;
+
+            // K/D/G/B ana yön işaretleri
+            for (int i = 0; i < 4; i++)
+            {
+                float angle = SignedAngleY(fwd, CardinalDirs[i]);
+                if (Mathf.Abs(angle) > 95f) continue;
+                float x = cx + (angle / 95f) * halfW;
+                GUI.Label(new Rect(x - 14, bar.y + 4, 28, 20), CardinalLabels[i], compassStyle);
+            }
+
+            // En yakın av göstergesi (yeşil/beyaz) ve Altın Geyik (altın)
+            DrawCompassBlip(game.NearestPreyPosition, fwd, cx, bar.y + 26, halfW, dotWhite, 7f);
+            if (game.GoldenPrey != null && game.GoldenPrey.Alive)
+                DrawCompassBlip(game.GoldenPrey.Position, fwd, cx, bar.y + 26, halfW, dotGold, 9f);
+
+            // Bölge & av kademesi rozeti
+            string zone = game.CurrentZoneName ?? "Çayır";
+            string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + "  •  " + game.Levels.CurrentBiomeName) : "";
+            var badge = new Rect(w * 0.5f - 170, 60, 340, 26);
+            GUI.DrawTexture(badge, panelTex);
+            GUI.Label(badge, zone + (lvl.Length > 0 ? "   |   " + lvl : ""), badgeStyle);
+        }
+
+        private void DrawCompassBlip(Vector3 targetPos, Vector3 snakeFwd, float cx, float y, float halfW, Texture2D tex, float size)
+        {
+            Vector3 d = targetPos - game.Snake.Head.position;
+            d.y = 0f;
+            if (d.sqrMagnitude < 0.1f) return;
+            float angle = SignedAngleY(snakeFwd, d.normalized);
+            float clamped = Mathf.Clamp(angle / 95f, -1f, 1f);
+            float x = cx + clamped * halfW;
+            GUI.DrawTexture(new Rect(x - size * 0.5f, y - size * 0.5f, size, size), tex);
+        }
+
+        private void DrawMinimap(float w, float h)
+        {
+            const float size = 148f;
+            var map = new Rect(w - size - 16, h - size - 16, size, size);
+            GUI.DrawTexture(map, panelTex);
+            if (game.Arena == null) return;
+
+            float half = game.Arena.HalfSize;
+            float inner = size - 16f;
+            float ox = map.x + 8f;
+            float oy = map.y + 8f;
+
+            // Nehir kıvrımı çizimi
+            for (int i = 0; i < 20; i++)
+            {
+                float t = (float)i / 19f;
+                float wx = Mathf.Lerp(-half + 2f, half - 2f, t);
+                float wz = WorldZones.RiverCenterZ(wx, half);
+                Vector2 pt = WorldToMap(wx, wz, half, ox, oy, inner);
+                GUI.DrawTexture(new Rect(pt.x - 3f, pt.y - 3f, 6f, 6f), dotRiver);
+            }
+
+            // 4 yön anıtı
+            var landmarks = game.Arena.CardinalLandmarks;
+            if (landmarks != null)
+            {
+                for (int i = 0; i < landmarks.Length; i++)
+                {
+                    Vector2 pt = WorldToMap(landmarks[i].x, landmarks[i].z, half, ox, oy, inner);
+                    GUI.DrawTexture(new Rect(pt.x - 3f, pt.y - 3f, 6f, 6f), dotLandmark);
+                }
+            }
+
+            // Aktif avlar (renk kodlu)
+            var prey = game.ActivePrey;
+            Color prev = GUI.color;
+            for (int i = 0; i < prey.Count; i++)
+            {
+                if (!prey[i].Alive) continue;
+                Vector2 pt = WorldToMap(prey[i].Position.x, prey[i].Position.z, half, ox, oy, inner);
+                float sz = prey[i].Spec.isGolden ? 7f : 4.5f;
+                GUI.color = prey[i].Spec.blipColor;
+                GUI.DrawTexture(new Rect(pt.x - sz * 0.5f, pt.y - sz * 0.5f, sz, sz), dotWhite);
+            }
+            GUI.color = prev;
+
+            // Yılan konumu + yön çizgisi
+            Vector3 sp = game.Snake.Head.position;
+            Vector2 sp2 = WorldToMap(sp.x, sp.z, half, ox, oy, inner);
+            Vector2 dirPt = WorldToMap(sp.x + game.Snake.Forward.x * 5f, sp.z + game.Snake.Forward.z * 5f, half, ox, oy, inner);
+            GUI.DrawTexture(new Rect(dirPt.x - 2f, dirPt.y - 2f, 4f, 4f), dotSnake);
+            GUI.DrawTexture(new Rect(sp2.x - 4f, sp2.y - 4f, 8f, 8f), dotSnake);
+        }
+
+        private static Vector2 WorldToMap(float x, float z, float half, float ox, float oy, float inner)
+        {
+            float u = Mathf.Clamp01((x + half) / (half * 2f));
+            float v = Mathf.Clamp01((z + half) / (half * 2f));
+            return new Vector2(ox + u * inner, oy + (1f - v) * inner);
+        }
+
+        private void DrawStateOverlay(float w, float h)
+        {
             string head = null, sub = null;
             switch (game.State)
             {
                 case GameState.Ready:
-                    head = "YILAN 3D";
-                    sub = "A / D veya ok tuşları: Dön   •   Shift / Space: Hızlan   •   C: Kamera\nBaşlamak için Space / Enter veya ekrana tıkla";
+                    head = "WHITE MAMBA";
+                    sub = "A / D veya oklar: Dön   •   Shift / Space: Atılma & Hızlan   •   C: Kamera\nAvları takip et, açlığın bitmeden yakala! Başlamak için Space / Enter";
                     break;
                 case GameState.Paused:
                     head = "DURAKLATILDI";
                     sub = "Devam etmek için P / Esc";
                     break;
                 case GameState.GameOver:
-                    head = "OYUN BİTTİ";
-                    sub = "Skor: " + game.Score + "   •   En iyi: " + game.HighScore + "\nYeniden başlamak için Space / Enter veya tıkla";
+                    head = game.LastDeathReason == DeathReason.Starved ? "AÇLIKTAN TÜKENDİN" : "OYUN BİTTİ";
+                    sub = "Skor: " + game.Score + "   •   Avlanan: " + game.PreyHunted + "   •   En iyi: " + game.HighScore
+                        + "\nYeniden avlanmak için Space / Enter veya tıkla";
                     break;
             }
-            if (head != null)
-            {
-                var box = new Rect(w * 0.5f - 330, h * 0.5f - 102, 660, 204);
-                DrawPanel(box);
-                GUI.DrawTexture(new Rect(box.x + 120, box.y + 18, box.width - 240, 2), accentTex);
-                GUI.Label(new Rect(box.x, box.y + 28, box.width, 76), head, title);
-                GUI.Label(new Rect(box.x + 36, box.y + 112, box.width - 72, 74), sub, subStyle);
-            }
+            if (head == null) return;
 
-            GUI.matrix = old;
+            var box = new Rect(w * 0.5f - 350, h * 0.5f - 104, 700, 208);
+            GUI.DrawTexture(box, panelTex);
+            GUI.DrawTexture(new Rect(box.x + 120, box.y + 18, box.width - 240, 2), accentTex);
+            GUI.Label(new Rect(box.x, box.y + 28, box.width, 76), head, title);
+            GUI.Label(new Rect(box.x + 32, box.y + 112, box.width - 64, 76), sub, subStyle);
         }
 
         private void Row(Rect card, float yOffset, string key, string val)
         {
-            GUI.Label(new Rect(card.x + 16, card.y + yOffset, 100, 26), key, label);
-            GUI.Label(new Rect(card.x + 106, card.y + yOffset, card.width - 122, 26), val, valueStyle);
+            GUI.Label(new Rect(card.x + 16, card.y + yOffset, 100, 22), key, label);
+            GUI.Label(new Rect(card.x + 106, card.y + yOffset, card.width - 122, 22), val, valueStyle);
         }
 
-        private void DrawPanel(Rect r)
-        {
-            GUI.DrawTexture(r, panelTex);
-        }
-
-        private void DrawBar(Rect r, float value, bool boosting)
+        private void DrawBar(Rect r, float value, Texture2D fillTex)
         {
             GUI.DrawTexture(r, barBgTex);
             var fill = r;
             fill.width *= Mathf.Clamp01(value);
-            GUI.DrawTexture(fill, boosting ? barBoostTex : barFillTex);
+            GUI.DrawTexture(fill, fillTex);
+        }
+
+        private static float SignedAngleY(Vector3 from, Vector3 to)
+        {
+            from.y = 0f; to.y = 0f;
+            return Vector3.SignedAngle(from, to, Vector3.up);
         }
 
         private static Texture2D MakeSolid(Color c)
@@ -209,18 +340,9 @@ namespace Snake3D
                     float dx = Mathf.Max(0f, Mathf.Abs(x - (w - 1) * 0.5f) - (w * 0.5f - radius));
                     float dy = Mathf.Max(0f, Mathf.Abs(y - (h - 1) * 0.5f) - (h * 0.5f - radius));
                     float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                    if (dist > radius)
-                    {
-                        t.SetPixel(x, y, Color.clear);
-                    }
-                    else if (dist > radius - 1.5f)
-                    {
-                        t.SetPixel(x, y, border);
-                    }
-                    else
-                    {
-                        t.SetPixel(x, y, fill);
-                    }
+                    if (dist > radius) t.SetPixel(x, y, Color.clear);
+                    else if (dist > radius - 1.5f) t.SetPixel(x, y, border);
+                    else t.SetPixel(x, y, fill);
                 }
             }
             t.Apply();
@@ -229,7 +351,12 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Texture2D[] all = { panelTex, btnTex, btnHoverTex, barBgTex, barFillTex, barBoostTex, accentTex };
+            Texture2D[] all =
+            {
+                panelTex, btnTex, btnHoverTex, barBgTex, staminaTex, boostTex,
+                hungerOkTex, hungerLowTex, accentTex, warnTex,
+                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake
+            };
             foreach (var tx in all) if (tx != null) Destroy(tx);
         }
     }

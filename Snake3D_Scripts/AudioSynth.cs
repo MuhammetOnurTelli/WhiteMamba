@@ -5,7 +5,7 @@ namespace Snake3D
 {
     /// <summary>
     /// Önce Resources/Audio altındaki isteğe bağlı özel ses dosyalarını kontrol eder;
-    /// yoksa katmanlı organik foley sesleri (ısırık çıtırtısı, kristal arpej, tıslama, rüzgâr) kodla üretir.
+    /// yoksa katmanlı organik foley sesleri (ısırık, atılma tıslaması, kristal arpej, rüzgâr) kodla üretir.
     /// </summary>
     public class AudioSynth : MonoBehaviour
     {
@@ -15,7 +15,7 @@ namespace Snake3D
         public bool Muted { get; private set; }
 
         private AudioSource sfx, hum, ambient;
-        private AudioClip eat, bonus, swoosh, thud, humClip, windClip;
+        private AudioClip eat, bonus, swoosh, strikeClip, thud, humClip, windClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
         private float lastTurn, swooshCooldown;
 
@@ -23,17 +23,17 @@ namespace Snake3D
         {
             var rng = new System.Random(19);
 
-            // Yem: elma çıtırtısı + sıcak armonik onay tonu
+            // Av yakalama: keskin ısırık çıtırtısı + sıcak onay tonu
             eat = LoadOrMake("Audio/eat", "Eat", 0.28f, t =>
             {
                 float noise = (float)rng.NextDouble() * 2f - 1f;
-                float crunch = noise * Mathf.Exp(-t * 36f) * 0.35f;
-                float body = Tone(t < 0.07f ? 523.25f : 783.99f, t) * Mathf.Exp(-t * 11f) * 0.30f;
-                float spark = Tone(1046.5f, t) * Mathf.Exp(-t * 15f) * 0.14f;
+                float crunch = noise * Mathf.Exp(-t * 34f) * 0.38f;
+                float body = Tone(t < 0.07f ? 440f : 659.25f, t) * Mathf.Exp(-t * 11f) * 0.28f;
+                float spark = Tone(987.77f, t) * Mathf.Exp(-t * 15f) * 0.14f;
                 return Mathf.Clamp(crunch + body + spark, -1f, 1f);
             });
 
-            // Altın: kristal yükselen arpej
+            // Altın Geyik: kristal yükselen arpej
             bonus = LoadOrMake("Audio/bonus", "Bonus", 0.65f, t =>
             {
                 float[] notes = { 587.33f, 739.99f, 880f, 1174.66f, 1479.98f };
@@ -43,7 +43,19 @@ namespace Snake3D
                 return (Tone(notes[n], t) + 0.35f * Tone(notes[n] * 2f, t) + 0.15f * Tone(notes[n] * 3f, t)) * env * 0.32f;
             });
 
-            // Dönüş: yumuşak sürüngen sürünme / pul hışırtısı
+            // Atılma / Strike: yırtıcı hızlı tıslama ve hava yarılması
+            float sLp = 0f, sPrev = 0f;
+            strikeClip = LoadOrMake("Audio/strike", "Strike", 0.30f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                sLp += (w - sLp) * 0.42f;
+                float hiss = (sLp - sPrev * 0.72f);
+                sPrev = sLp;
+                float snap = Mathf.Sin(2f * Mathf.PI * (240f * t - 260f * t * t)) * Mathf.Exp(-t * 14f) * 0.40f;
+                return Mathf.Clamp(hiss * Mathf.Exp(-t * 7.5f) * 0.80f + snap, -1f, 1f);
+            });
+
+            // Dönüş: yumuşak pul hışırtısı
             float lp = 0f, prev = 0f;
             swoosh = LoadOrMake("Audio/turn", "Swoosh", 0.24f, t =>
             {
@@ -54,7 +66,7 @@ namespace Snake3D
                 return bp * Mathf.Sin(t / 0.24f * Mathf.PI) * 0.55f;
             });
 
-            // Çarpışma: tok alt-bas darbe + kaya dağılma gürültüsü
+            // Çarpışma / Açlık tükenmesi
             float crashLp = 0f;
             thud = LoadOrMake("Audio/crash", "Thud", 0.72f, t =>
             {
@@ -126,6 +138,7 @@ namespace Snake3D
 
         public void Eat() { sfx.pitch = Random.Range(0.95f, 1.07f); sfx.PlayOneShot(eat, 0.85f); }
         public void Bonus() { sfx.pitch = 1f; sfx.PlayOneShot(bonus, 0.9f); }
+        public void Strike() { sfx.pitch = Random.Range(0.94f, 1.06f); sfx.PlayOneShot(strikeClip, 0.9f); }
         public void GameOver() { sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 
         public void ToggleMute()
@@ -145,12 +158,12 @@ namespace Snake3D
 
         public void Tick(float dt, bool boosting, float turn)
         {
-            hum.volume = Mathf.MoveTowards(hum.volume, boosting ? 0.32f : 0f, dt * 2.2f);
+            hum.volume = Mathf.MoveTowards(hum.volume, boosting ? 0.30f : 0f, dt * 2.2f);
             swooshCooldown -= dt;
             if (turn != 0f && turn != lastTurn && swooshCooldown <= 0f)
             {
                 sfx.pitch = Random.Range(0.88f, 1.15f);
-                sfx.PlayOneShot(swoosh, 0.32f);
+                sfx.PlayOneShot(swoosh, 0.30f);
                 swooshCooldown = 0.36f;
             }
             lastTurn = turn;

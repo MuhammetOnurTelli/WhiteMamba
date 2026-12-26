@@ -1,35 +1,46 @@
-# Snake3D Realistic v5 (Unity URP)
+# White Mamba (Snake3D Realistic) — Unity URP
 
-Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş gerçekçi 3D Yılan oyunu. Eski küp/küre grafiklerin yerine **gerçek CC0 PBR dokular**, **HDRI gökyüzü kutuları**, **taranmış 3D FBX modeller**, **kesintisiz organik tüp yılan gövdesi**, **yontulmuş engerek başı** ve **ACES/Bloom/Vignette post-processing** içerir.
+Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **120×120m geniş haritalı 3D yaban hayatı av oyunu**. Tüm çarpışmalar **sıfır manuel Collider** gereksinimiyle **`SpatialGrid` (O(1) uzamsal karma ızgarası)** üzerinden matematiksel olarak hesaplanır.
 
 ## Özellikler
 
-- **Organik Yılan (`SnakeBodyMesh`, `SnakeHeadMesh`)**: Tek parça, sıfır-GC kesintisiz tüp gövde, 1024×1024 zümrüt engerek PBR pul seti (albedo + OpenGL normal + smoothness mask + AO), yeme yaklaşırken açılan alt çene ve titreşen çatallı dil.
-- **4 Dinamik Biyom (`Levels`, `EnvironmentManager`)**: Her 5 yemde gerçek PBR zemin + HDRI gökyüzü + güneş ışığı + sis + ortam parçacıkları geçişi (**Orman → Çöl → Buzul → Volkan**; Volkan zemininde parlayan magma `_EmissionMap`).
-- **Gerçek CC0 3D Modeller**: `food_apple.fbx` (normal ve altın bonus elma), `rock_boulder.fbx` ve `namaqualand_boulder_02.fbx` kaya engelleri ile çevre dekorları.
-- **URP Post-Processing (`PostProcessSetup`)**: ACES Tonemapping, Bloom, Vignette, Color Adjustments ve SMAA Anti-Aliasing. Boost ve çarpışmada dinamik tepki verir.
-- **Ses, Kamera & Arayüz**: Katmanlı foley sesler (`AudioSynth`, isteğe bağlı `Resources/Audio/` desteği), Perlin sarsıntılı takip/tepeden kamera (`ChaseCamera`) ve koyu cam arayüz (`HudUI`).
-- **Otomatik İçe Aktarım (`Editor/Snake3DAssetImporter.cs`)**: NormalMap/Linear/HDR ayarlarını ve `SnakeBase.mat` + `SnakeSkyMat.mat` materyallerini Unity içinde otomatik oluşturur.
+- **Geniş 3D Dünya & 5 Bölge (`WorldZones`, `ArenaBuilder`, `SpatialGrid`)**:
+  - `120m × 120m` (`arenaHalfSize = 60f`) dünya ölçekli PBR zemin ve `6m` hücreli O(1) statik engel karma ızgarası.
+  - **Çayır**, **Orman Açıklığı** (ağaç kümeleri), **Nehir Kıyısı** (sığ su + sazlıklar), **Kayalık Sırt** (CC0 kaya oluşumları) ve **Kanyon Sınırı** (4 yön anıtı + sınır yakınlık uyarısı).
+- **Yaban Hayatı Av AI Sistemi (`PreyAI`, `PreySpawner`, `FoodSpawner`)**:
+  - Havuzlanmış 4 av türü (prosedürel eklemli URP/`SnakeBase` görseller + isteğe bağlı `.fbx`/`.glb` prefab kancaları):
+    - **Tavşan** (küçük otçul, yan zıplamalar, toz izi)
+    - **Geyik** (orta otçul, geniş kaçış yayları, toz izi)
+    - **Yaban Domuzu** (zırhlı/iri, kısa aldatıcı `Charge` + `ZigZag`)
+    - **Altın Geyik** (nadir, ışıklı metalik altın boynuz, tam enerji + hızlanma çılgınlığı)
+- **Açlık, Atılma (Strike) & Sindirim Döngüsü (`SnakeController`, `GameManager`)**:
+  - Tek parça organik tüp gövde (`SnakeBodyMesh`) + 1024×1024 PBR engerek pul seti + yeme yaklaşırken açılan alt çene (`SnakeHeadMesh`).
+  - Yavaşça azalan **Açlık (`Hunger`)** göstergesi; `Shift`/`Space` ilk basışta **`Strike`** atılma hamlesi (`2.15×` hız, `0.28 sn`, `1.6 sn` bekleme, `+0.48m` yakalama menzili).
+  - Vuruş hissi: kısa `hitstop`, Perlin kamera sarsıntısı, parçacık patlaması ve katmanlı foley ses (`AudioSynth`).
+- **Yön Farkındalığı & Modern HUD (`HudUI`)**:
+  - Koyu cam paneller, **Açlık / Enerji / Atılma** çubukları, **Avlanan / Skor / En İyi / Uzunluk / Kombo**, **bölge & kademe rozeti**, **sınır uyarısı**, **üst yön pusulası** (`K/D/G/B` + en yakın av / Altın Geyik) ve **sağ alt minimap**.
+- **URP Görsel Kalite (`EnvironmentManager`, `PostProcessSetup`, `Editor/Snake3DAssetImporter`)**:
+  - 4 dinamik biyom atmosferi (**Orman → Çöl → Buzul → Volkan**; Volkan'da parlayan magma `_EmissionMap`), HDRI gökyüzü kutuları, **ACES Tonemapping**, **Bloom**, **Vignette**, **SMAA** ve otomatik Unity materyal/doku ayarlayıcı.
 
 ## Hızlı Kurulum (3 Adım)
 
 1. Unity Hub'da **Universal 3D (URP)** şablonuyla bir proje aç (Unity 2022.3 LTS veya Unity 6 / 6000.x).
-2. Bu repodaki **`Snake3D_Scripts`** klasörünü Unity projenin **`Assets/`** klasörünün içine kopyala.
-3. Üst menüden **`Tools > Snake3D > Create GameManager in Scene`** seçeneğine tıklayıp **Play**'e bas.
+2. **`Snake3D_Scripts`** klasörünü Unity projenin **`Assets/`** klasörünün içine kopyala.
+3. Üst menüden **`Tools > Snake3D > Create GameManager in Scene`** seçeneğine tıklayıp **Play (▶)**'e bas. *(Mevcut sahnede eski `GameManager` varsa Inspector'dan `Arena Half Size` değerini `60` olarak kontrol et.)*
 
-Ayrıntılı kurulum ve özel model/ses değiştirme rehberi için [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md) dosyasına bakabilirsin.
+Ayrıntılı rehber: [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md)
 
 ## Kontroller
 
 | İşlem | Tuş / Dokunmatik |
 |---|---|
 | Dönüş | `A` / `D`, Sol / Sağ ok tuşları, ekranın sol/sağ yarısına basma |
-| Hızlanma (Boost) | `Shift` / `Space`, iki parmakla basma |
-| Kamera Açısı (Takip / Tepeden) | `C` |
+| **Atılma (Strike) & Hızlanma** | `Shift` / `Space`, iki parmakla basma |
+| Kamera (Takip / Geniş Keşif) | `C` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |
 | Ses Aç / Kapat | `M` veya sağ üst düğme |
 | Başla / Yeniden Başla | `Space` / `Enter` veya ekrana tıklama |
 
 ## Lisans ve Asset Kaynakları
 
-Pakete gömülü tüm dokular, HDRI gökyüzü haritaları ve 3D modeller **CC0 (Public Domain)** lisanslıdır (Poly Haven & ambientCG). Tam kaynak listesi için [Snake3D_Scripts/ASSET_KAYNAKLARI.md](Snake3D_Scripts/ASSET_KAYNAKLARI.md) dosyasına bakabilirsin.
+Pakete gömülü tüm dokular, HDRI gökyüzü haritaları ve 3D modeller **CC0 (Public Domain)** lisanslıdır (Poly Haven & ambientCG). Ayrıntılar: [Snake3D_Scripts/ASSET_KAYNAKLARI.md](Snake3D_Scripts/ASSET_KAYNAKLARI.md).

@@ -1,0 +1,461 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Snake3D
+{
+    public enum PreyArchetype
+    {
+        Rabbit,
+        Deer,
+        Boar,
+        GoldenStag
+    }
+
+    public struct PreySpec
+    {
+        public PreyArchetype archetype;
+        public string label;
+        public float baseSpeed;
+        public float fleeSpeed;
+        public float detectRadius;
+        public float captureRadius;
+        public float turnRate;
+        public float scale;
+        public int score;
+        public int growth;
+        public float hungerRestore;
+        public float bonusBoostSeconds;
+        public bool isGolden;
+        public bool canCharge;
+        public Color primaryColor;
+        public Color accentColor;
+        public Color blipColor;
+    }
+
+    /// <summary>
+    /// Havuzlanabilir yaban hayvanı AI birimi: prosedürel eklemli gövde (URP/SnakeBase uyumlu)
+    /// + isteğe bağlı harici .glb/.fbx prefab kancası, kaçma/zig-zag/hamle davranışları ve toz izi.
+    /// </summary>
+    public class PreyAI : MonoBehaviour
+    {
+        private enum Behavior { Graze, Flee, Charge, ZigZag }
+
+        public PreyArchetype Archetype { get; private set; }
+        public PreySpec Spec { get; private set; }
+        public bool Alive { get; private set; }
+        public Vector3 Position { get { return transform.position; } }
+        public Vector3 Forward { get { return transform.forward; } }
+
+        private ArenaBuilder arena;
+        private Transform visualRoot;
+        private Transform[] legs;
+        private Transform tail;
+        private Transform halo;
+        private Light beacon;
+        private Behavior state;
+        private Vector3 moveDir;
+        private Vector3 wanderTarget;
+        private float stateTimer;
+        private float clock;
+        private float dustTimer;
+        private float lifetime;
+        private float age;
+        private float zigSign = 1f;
+        private Action<Vector3> onDust;
+
+        private bool built;
+        private Material mainMat, accentMat, darkMat, haloMat;
+
+        public void BuildVisual(PreyArchetype archetype, PreySpec spec, GameObject customPrefab, Action<Vector3> dustCallback)
+        {
+            Archetype = archetype;
+            Spec = spec;
+            onDust = dustCallback;
+
+            if (built) return;
+            built = true;
+
+            visualRoot = new GameObject("Visual").transform;
+            visualRoot.SetParent(transform, false);
+
+            mainMat = VisualFactory.CreateMaterial(
+                spec.primaryColor,
+                spec.isGolden ? 0.55f : 0.0f,
+                spec.isGolden ? 0.92f : 0.34f,
+                spec.isGolden ? 0.94f : 0.04f);
+
+            accentMat = VisualFactory.CreateMaterial(
+                spec.accentColor,
+                spec.isGolden ? 0.95f : 0.02f,
+                spec.isGolden ? 0.88f : 0.25f,
+                spec.isGolden ? 0.82f : 0.02f);
+
+            darkMat = VisualFactory.CreateMaterial(new Color(0.08f, 0.07f, 0.06f), 0f, 0.6f, 0.1f);
+            haloMat = VisualFactory.CreateMaterial(spec.blipColor, spec.isGolden ? 2.2f : 1.0f, 0.4f);
+
+            var custom = customPrefab != null
+                ? VisualFactory.InstantiateNormalizedModel(null, visualRoot, spec.scale * 1.45f, true, spec.isGolden ? mainMat : null, customPrefab)
+                : null;
+
+            if (custom == null)
+            {
+                switch (archetype)
+                {
+                    case PreyArchetype.Rabbit:
+                        BuildRabbit();
+                        break;
+                    case PreyArchetype.Boar:
+                        BuildBoar();
+                        break;
+                    case PreyArchetype.Deer:
+                    case PreyArchetype.GoldenStag:
+                        BuildDeer(archetype == PreyArchetype.GoldenStag);
+                        break;
+                }
+            }
+
+            // Zemin okunurluğu için hafif temas halkası (uzak çim/orman örtüsünde av seçilir kalsın).
+            var ring = VisualFactory.Part(PrimitiveType.Cylinder, "GroundHalo", transform,
+                new Vector3(0f, 0.02f, 0f),
+                new Vector3(spec.scale * (spec.isGolden ? 1.8f : 1.25f), 0.01f, spec.scale * (spec.isGolden ? 1.8f : 1.25f)),
+                haloMat);
+            var ringRenderer = ring.GetComponent<Renderer>();
+            ringRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            ringRenderer.receiveShadows = false;
+            halo = ring.transform;
+
+            if (spec.isGolden)
+            {
+                beacon = gameObject.AddComponent<Light>();
+                beacon.type = LightType.Point;
+                beacon.color = new Color(1f, 0.82f, 0.25f);
+                beacon.range = 6.5f;
+                beacon.intensity = 2.6f;
+            }
+        }
+
+        private void BuildRabbit()
+        {
+            legs = new Transform[4];
+            float s = Spec.scale;
+            VisualFactory.Part(PrimitiveType.Sphere, "Body", visualRoot, new Vector3(0f, 0.28f * s, 0f), new Vector3(0.46f * s, 0.42f * s, 0.68f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Head", visualRoot, new Vector3(0f, 0.48f * s, 0.34f * s), new Vector3(0.32f * s, 0.28f * s, 0.38f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Nose", visualRoot, new Vector3(0f, 0.46f * s, 0.52f * s), Vector3.one * (0.08f * s), accentMat);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var ear = VisualFactory.Part(PrimitiveType.Capsule, "Ear", visualRoot,
+                    new Vector3(0.10f * side * s, 0.78f * s, 0.26f * s), new Vector3(0.08f * s, 0.24f * s, 0.06f * s), accentMat);
+                ear.transform.localRotation = Quaternion.Euler(-16f, 0f, 12f * side);
+                VisualFactory.Part(PrimitiveType.Sphere, "Eye", visualRoot, new Vector3(0.14f * side * s, 0.52f * s, 0.44f * s), Vector3.one * (0.055f * s), darkMat);
+            }
+
+            tail = VisualFactory.Part(PrimitiveType.Sphere, "Tail", visualRoot, new Vector3(0f, 0.28f * s, -0.38f * s), Vector3.one * (0.18f * s), accentMat).transform;
+            legs[0] = MakeLeg("FL", new Vector3(-0.15f * s, 0.16f * s, 0.20f * s), 0.09f * s, 0.16f * s, mainMat);
+            legs[1] = MakeLeg("FR", new Vector3(0.15f * s, 0.16f * s, 0.20f * s), 0.09f * s, 0.16f * s, mainMat);
+            legs[2] = MakeLeg("BL", new Vector3(-0.18f * s, 0.20f * s, -0.18f * s), 0.12f * s, 0.22f * s, mainMat);
+            legs[3] = MakeLeg("BR", new Vector3(0.18f * s, 0.20f * s, -0.18f * s), 0.12f * s, 0.22f * s, mainMat);
+        }
+
+        private void BuildBoar()
+        {
+            legs = new Transform[4];
+            float s = Spec.scale;
+            VisualFactory.Part(PrimitiveType.Sphere, "Body", visualRoot, new Vector3(0f, 0.52f * s, 0f), new Vector3(0.76f * s, 0.68f * s, 1.18f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Cube, "Mane", visualRoot, new Vector3(0f, 0.86f * s, 0.12f * s), new Vector3(0.18f * s, 0.20f * s, 0.78f * s), darkMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Head", visualRoot, new Vector3(0f, 0.54f * s, 0.62f * s), new Vector3(0.56f * s, 0.52f * s, 0.56f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Cylinder, "Snout", visualRoot, new Vector3(0f, 0.44f * s, 0.90f * s), new Vector3(0.28f * s, 0.16f * s, 0.24f * s), accentMat)
+                .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var tusk = VisualFactory.Part(PrimitiveType.Cylinder, "Tusk", visualRoot,
+                    new Vector3(0.20f * side * s, 0.42f * s, 0.88f * s), new Vector3(0.06f * s, 0.20f * s, 0.06f * s), accentMat);
+                tusk.transform.localRotation = Quaternion.Euler(35f, 0f, -35f * side);
+                VisualFactory.Part(PrimitiveType.Sphere, "Eye", visualRoot, new Vector3(0.22f * side * s, 0.64f * s, 0.78f * s), Vector3.one * (0.07f * s), darkMat);
+                var ear = VisualFactory.Part(PrimitiveType.Cube, "Ear", visualRoot, new Vector3(0.22f * side * s, 0.82f * s, 0.50f * s), new Vector3(0.10f * s, 0.18f * s, 0.06f * s), darkMat);
+                ear.transform.localRotation = Quaternion.Euler(0f, 0f, -18f * side);
+            }
+
+            tail = VisualFactory.Part(PrimitiveType.Cylinder, "Tail", visualRoot, new Vector3(0f, 0.56f * s, -0.66f * s), new Vector3(0.06f * s, 0.22f * s, 0.06f * s), darkMat).transform;
+            tail.localRotation = Quaternion.Euler(-45f, 0f, 0f);
+
+            legs[0] = MakeLeg("FL", new Vector3(-0.24f * s, 0.24f * s, 0.34f * s), 0.14f * s, 0.28f * s, darkMat);
+            legs[1] = MakeLeg("FR", new Vector3(0.24f * s, 0.24f * s, 0.34f * s), 0.14f * s, 0.28f * s, darkMat);
+            legs[2] = MakeLeg("BL", new Vector3(-0.25f * s, 0.24f * s, -0.34f * s), 0.15f * s, 0.28f * s, darkMat);
+            legs[3] = MakeLeg("BR", new Vector3(0.25f * s, 0.24f * s, -0.34f * s), 0.15f * s, 0.28f * s, darkMat);
+        }
+
+        private void BuildDeer(bool stag)
+        {
+            legs = new Transform[4];
+            float s = Spec.scale;
+            VisualFactory.Part(PrimitiveType.Sphere, "Body", visualRoot, new Vector3(0f, 0.82f * s, 0f), new Vector3(0.62f * s, 0.58f * s, 1.32f * s), mainMat);
+            var neck = VisualFactory.Part(PrimitiveType.Cylinder, "Neck", visualRoot, new Vector3(0f, 1.18f * s, 0.52f * s), new Vector3(0.24f * s, 0.40f * s, 0.24f * s), mainMat);
+            neck.transform.localRotation = Quaternion.Euler(28f, 0f, 0f);
+            VisualFactory.Part(PrimitiveType.Sphere, "Head", visualRoot, new Vector3(0f, 1.50f * s, 0.72f * s), new Vector3(0.32f * s, 0.28f * s, 0.52f * s), mainMat);
+            VisualFactory.Part(PrimitiveType.Sphere, "Nose", visualRoot, new Vector3(0f, 1.46f * s, 0.96f * s), Vector3.one * (0.10f * s), stag ? accentMat : darkMat);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                VisualFactory.Part(PrimitiveType.Sphere, "Eye", visualRoot, new Vector3(0.14f * side * s, 1.54f * s, 0.76f * s), Vector3.one * (0.065f * s), darkMat);
+                var ear = VisualFactory.Part(PrimitiveType.Sphere, "Ear", visualRoot, new Vector3(0.18f * side * s, 1.66f * s, 0.58f * s), new Vector3(0.10f * s, 0.22f * s, 0.06f * s), mainMat);
+                ear.transform.localRotation = Quaternion.Euler(-22f, 0f, -32f * side);
+
+                if (stag)
+                {
+                    var stem = VisualFactory.Part(PrimitiveType.Cylinder, "AntlerStem", visualRoot,
+                        new Vector3(0.14f * side * s, 1.88f * s, 0.56f * s), new Vector3(0.055f * s, 0.34f * s, 0.055f * s), accentMat);
+                    stem.transform.localRotation = Quaternion.Euler(-16f, 0f, -26f * side);
+                    var prong = VisualFactory.Part(PrimitiveType.Cylinder, "AntlerProng", visualRoot,
+                        new Vector3(0.30f * side * s, 2.08f * s, 0.62f * s), new Vector3(0.042f * s, 0.22f * s, 0.042f * s), accentMat);
+                    prong.transform.localRotation = Quaternion.Euler(22f, 0f, -52f * side);
+                }
+            }
+
+            tail = VisualFactory.Part(PrimitiveType.Sphere, "Tail", visualRoot, new Vector3(0f, 0.88f * s, -0.68f * s), new Vector3(0.14f * s, 0.22f * s, 0.14f * s), accentMat).transform;
+            legs[0] = MakeLeg("FL", new Vector3(-0.20f * s, 0.42f * s, 0.42f * s), 0.10f * s, 0.46f * s, stag ? mainMat : darkMat);
+            legs[1] = MakeLeg("FR", new Vector3(0.20f * s, 0.42f * s, 0.42f * s), 0.10f * s, 0.46f * s, stag ? mainMat : darkMat);
+            legs[2] = MakeLeg("BL", new Vector3(-0.21f * s, 0.42f * s, -0.44f * s), 0.11f * s, 0.46f * s, stag ? mainMat : darkMat);
+            legs[3] = MakeLeg("BR", new Vector3(0.21f * s, 0.42f * s, -0.44f * s), 0.11f * s, 0.46f * s, stag ? mainMat : darkMat);
+        }
+
+        private Transform MakeLeg(string legName, Vector3 localPos, float width, float halfHeight, Material mat)
+        {
+            var pivot = new GameObject(legName).transform;
+            pivot.SetParent(visualRoot, false);
+            pivot.localPosition = new Vector3(localPos.x, localPos.y + halfHeight * 0.6f, localPos.z);
+            VisualFactory.Part(PrimitiveType.Capsule, "Mesh", pivot, new Vector3(0f, -halfHeight * 0.6f, 0f),
+                new Vector3(width, halfHeight, width), mat);
+            return pivot;
+        }
+
+        public void Activate(ArenaBuilder arenaRef, Vector3 spawnPos, float maxLifetime = 0f)
+        {
+            arena = arenaRef;
+            transform.position = new Vector3(spawnPos.x, 0f, spawnPos.z);
+            float yaw = UnityEngine.Random.Range(0f, 360f);
+            moveDir = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            transform.rotation = Quaternion.LookRotation(moveDir, Vector3.up);
+            state = Behavior.Graze;
+            stateTimer = UnityEngine.Random.Range(1.5f, 4.0f);
+            clock = UnityEngine.Random.Range(0f, 6f);
+            age = 0f;
+            lifetime = maxLifetime;
+            dustTimer = 0f;
+            zigSign = UnityEngine.Random.value < 0.5f ? -1f : 1f;
+            PickWanderTarget();
+            Alive = true;
+            gameObject.SetActive(true);
+            visualRoot.gameObject.SetActive(true);
+            halo.gameObject.SetActive(true);
+            if (beacon != null) beacon.enabled = true;
+        }
+
+        public void Deactivate()
+        {
+            Alive = false;
+            gameObject.SetActive(false);
+        }
+
+        /// <summary>Avı bir kare günceller. Ömür süresi dolduysa false döner.</summary>
+        public bool Tick(float dt, Vector3 snakePos, Vector3 snakeForward)
+        {
+            if (!Alive) return false;
+            clock += dt;
+            age += dt;
+
+            if (lifetime > 0f && age >= lifetime)
+            {
+                Deactivate();
+                return false;
+            }
+
+            // Nadir altın geyik son 3 saniyede yanıp söner.
+            if (lifetime > 0f && lifetime - age < 3f)
+            {
+                bool vis = Mathf.Repeat(clock * 6f, 1f) > 0.35f;
+                visualRoot.gameObject.SetActive(vis);
+                halo.gameObject.SetActive(vis);
+                if (beacon != null) beacon.enabled = vis;
+            }
+
+            Vector3 toSnake = snakePos - transform.position;
+            toSnake.y = 0f;
+            float distToSnake = toSnake.magnitude;
+
+            Vector3 desiredDir = moveDir;
+            float speed = Spec.baseSpeed;
+            bool urgent = false;
+
+            if (distToSnake < Spec.detectRadius)
+            {
+                urgent = true;
+                Vector3 away = distToSnake > 0.01f ? -toSnake / distToSnake : -snakeForward;
+
+                if (Spec.canCharge && distToSnake > 4.2f && distToSnake < 10.5f)
+                {
+                    stateTimer -= dt;
+                    if (stateTimer <= 0f)
+                    {
+                        if (state == Behavior.Charge)
+                        {
+                            state = Behavior.ZigZag;
+                            zigSign = -zigSign;
+                            stateTimer = 0.85f;
+                        }
+                        else
+                        {
+                            state = Behavior.Charge;
+                            stateTimer = 0.65f;
+                        }
+                    }
+
+                    if (state == Behavior.Charge)
+                    {
+                        // Kısa aldatıcı hamle: yılana açılı yaklaşır (yakalama fırsatı doğurur!)
+                        desiredDir = Vector3.Slerp(toSnake.normalized, away, 0.25f).normalized;
+                        speed = Spec.fleeSpeed * 1.05f;
+                    }
+                    else
+                    {
+                        Vector3 side = new Vector3(-away.z, 0f, away.x) * zigSign;
+                        desiredDir = (away * 0.72f + side * 0.68f).normalized;
+                        speed = Spec.fleeSpeed;
+                    }
+                }
+                else
+                {
+                    state = Behavior.Flee;
+                    stateTimer -= dt;
+                    if (stateTimer <= 0f)
+                    {
+                        zigSign = -zigSign;
+                        stateTimer = Archetype == PreyArchetype.Rabbit ? UnityEngine.Random.Range(0.45f, 0.95f) : UnityEngine.Random.Range(0.8f, 1.5f);
+                    }
+                    float weave = Archetype == PreyArchetype.Rabbit ? 0.55f : 0.28f;
+                    Vector3 perp = new Vector3(-away.z, 0f, away.x) * zigSign;
+                    desiredDir = (away + perp * weave).normalized;
+                    speed = Spec.fleeSpeed;
+                }
+            }
+            else
+            {
+                state = Behavior.Graze;
+                stateTimer -= dt;
+                Vector3 toTarget = wanderTarget - transform.position;
+                toTarget.y = 0f;
+                if (stateTimer <= 0f || toTarget.sqrMagnitude < 4f)
+                    PickWanderTarget();
+                desiredDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : moveDir;
+                speed = Spec.baseSpeed * 0.52f;
+            }
+
+            // Engel ve sınır kaçınma (uzamsal ızgara ile O(1))
+            Vector3 avoid = arena.GetAvoidanceVector(transform.position, 2.8f);
+            float rim = arena.HalfSize - 4.2f;
+            if (Mathf.Abs(transform.position.x) > rim) avoid.x -= Mathf.Sign(transform.position.x) * 1.4f;
+            if (Mathf.Abs(transform.position.z) > rim) avoid.z -= Mathf.Sign(transform.position.z) * 1.4f;
+
+            desiredDir = (desiredDir + avoid * 1.65f);
+            desiredDir.y = 0f;
+            if (desiredDir.sqrMagnitude > 0.0001f) desiredDir.Normalize();
+            else desiredDir = moveDir;
+
+            moveDir = Vector3.Slerp(moveDir, desiredDir, 1f - Mathf.Exp(-Spec.turnRate * dt)).normalized;
+
+            Vector3 nextPos = transform.position + moveDir * (speed * dt);
+            nextPos.x = Mathf.Clamp(nextPos.x, -arena.HalfSize + 1.8f, arena.HalfSize - 1.8f);
+            nextPos.z = Mathf.Clamp(nextPos.z, -arena.HalfSize + 1.8f, arena.HalfSize - 1.8f);
+
+            if (!arena.IsBlocked(nextPos, Spec.scale * 0.55f))
+            {
+                transform.position = nextPos;
+            }
+            else
+            {
+                // Engele çarpınca yana sıyır
+                Vector3 slide = new Vector3(-moveDir.z, 0f, moveDir.x) * zigSign;
+                Vector3 altPos = transform.position + slide * (speed * dt);
+                if (!arena.IsBlocked(altPos, Spec.scale * 0.5f))
+                    transform.position = altPos;
+                moveDir = Vector3.Slerp(moveDir, slide, 0.5f).normalized;
+            }
+
+            if (moveDir.sqrMagnitude > 0.001f)
+                transform.rotation = Quaternion.LookRotation(moveDir, Vector3.up);
+
+            Animate(dt, speed, urgent);
+            return true;
+        }
+
+        private void Animate(float dt, float speed, bool urgent)
+        {
+            float strideFreq = urgent ? 13f : 5.5f;
+            float swing = urgent ? 34f : 14f;
+
+            if (legs != null)
+            {
+                for (int i = 0; i < legs.Length; i++)
+                {
+                    if (legs[i] == null) continue;
+                    float phase = (i == 0 || i == 3) ? 0f : Mathf.PI;
+                    legs[i].localRotation = Quaternion.Euler(Mathf.Sin(clock * strideFreq + phase) * swing, 0f, 0f);
+                }
+            }
+
+            // Zıplama/koşma dikey salınımı
+            float hop = Archetype == PreyArchetype.Rabbit
+                ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 10.5f : 3.5f))) * (urgent ? 0.34f : 0.12f)
+                : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f);
+            visualRoot.localPosition = new Vector3(0f, hop, 0f);
+
+            if (tail != null && Archetype == PreyArchetype.Deer)
+                tail.localRotation = Quaternion.Euler(0f, Mathf.Sin(clock * 8f) * 18f, 0f);
+
+            if (halo != null)
+            {
+                float pulse = 1f + Mathf.Sin(clock * (Spec.isGolden ? 5f : 2.5f)) * (Spec.isGolden ? 0.16f : 0.06f);
+                halo.localScale = new Vector3(Spec.scale * (Spec.isGolden ? 1.8f : 1.25f) * pulse, 0.01f, Spec.scale * (Spec.isGolden ? 1.8f : 1.25f) * pulse);
+            }
+
+            // Koşan avlar toz/ayak izi bırakır (takip hissi!)
+            if (urgent && onDust != null && speed > 4.5f)
+            {
+                dustTimer -= dt;
+                if (dustTimer <= 0f)
+                {
+                    dustTimer = Archetype == PreyArchetype.Rabbit ? 0.22f : 0.16f;
+                    onDust(transform.position);
+                }
+            }
+        }
+
+        private void PickWanderTarget()
+        {
+            float range = arena.HalfSize - 9f;
+            for (int i = 0; i < 12; i++)
+            {
+                Vector3 candidate = new Vector3(
+                    UnityEngine.Random.Range(-range, range),
+                    0f,
+                    UnityEngine.Random.Range(-range, range));
+                if (!arena.IsBlocked(candidate, 1.4f))
+                {
+                    wanderTarget = candidate;
+                    stateTimer = UnityEngine.Random.Range(2.5f, 6.0f);
+                    return;
+                }
+            }
+            wanderTarget = Vector3.zero;
+            stateTimer = 3f;
+        }
+
+        private void OnDestroy()
+        {
+            Material[] mats = { mainMat, accentMat, darkMat, haloMat };
+            foreach (var m in mats) if (m != null) Destroy(m);
+        }
+    }
+}

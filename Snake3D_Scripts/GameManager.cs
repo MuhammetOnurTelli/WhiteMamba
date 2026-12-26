@@ -1,38 +1,54 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Snake3D
 {
     public enum GameState { Ready, Playing, Paused, GameOver }
+    public enum DeathReason { None, Collision, Starved }
 
     /// <summary>
-    /// Gerçekçi PBR Snake3D sahnesini kurar: arena, HDRI ortam, URP post-processing,
-    /// organik yılan, taranmış meyveler, tehlikeler, parçacıklar, ses ve modern HUD.
+    /// Geniş haritalı 3D av oyunu yöneticisi: 120x120m dünya, açlık/stamina/atılma döngüsü,
+    /// yaban hayatı AI havuzu, hitstop vuruş hissi, pusula/minimap veri köprüsü.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
-        [Header("Arena")]
-        public float arenaHalfSize = 20f;
+        [Header("Geniş Av Haritası")]
+        public float arenaHalfSize = 60f;
         public bool obstacles = true;
 
         [Header("Skor")]
-        public float comboWindow = 4f;
-        public int maxCombo = 5;
+        public float comboWindow = 6f;
+        public int maxCombo = 6;
 
         [Header("İsteğe bağlı özel 3D modeller (+Z ileri, Collider'sız)")]
         public GameObject headModelPrefab;
-        public GameObject foodModelPrefab;
-        public GameObject goldenModelPrefab;
         public GameObject rockModelPrefab;
         public GameObject hazardModelPrefab;
+
+        [Header("İsteğe bağlı av modelleri (.fbx/.glb prefab)")]
+        public GameObject rabbitModelPrefab;
+        public GameObject deerModelPrefab;
+        public GameObject boarModelPrefab;
+        public GameObject goldenStagModelPrefab;
 
         private const string HighScoreKey = "Snake3D.HighScore";
 
         public GameState State { get; private set; }
+        public DeathReason LastDeathReason { get; private set; }
         public SnakeController Snake { get; private set; }
+        public ArenaBuilder Arena { get; private set; }
         public Levels Levels { get; private set; }
         public int Score { get; private set; }
         public int HighScore { get; private set; }
         public int Combo { get; private set; }
+        public int PreyHunted { get; private set; }
+        public string LastCatchLabel { get; private set; }
+        public float LastCatchTimer { get; private set; }
+        public float BoundaryWarning { get; private set; }
+        public string CurrentZoneName { get; private set; }
+        public IReadOnlyList<PreyAI> ActivePrey { get { return food != null ? food.ActivePrey : System.Array.Empty<PreyAI>(); } }
+        public Vector3 NearestPreyPosition { get { return food != null ? food.NearestFoodPosition : Vector3.zero; } }
+        public PreyAI GoldenPrey { get { return food != null ? food.GoldenPrey : null; } }
         public bool Muted { get { return sound != null && sound.Muted; } }
         public void ToggleMute() { if (sound != null) sound.ToggleMute(); }
 
@@ -44,6 +60,7 @@ namespace Snake3D
         private AudioSynth sound;
         private float comboTimer;
         private float overTime;
+        private float hitstopTimer;
 
         public void TogglePause()
         {
@@ -55,17 +72,20 @@ namespace Snake3D
         {
             HighScore = PlayerPrefs.GetInt(HighScoreKey, 0);
 
-            var arena = NewChild<ArenaBuilder>("Arena");
-            arena.Build(arenaHalfSize, obstacles, rockModelPrefab);
+            Arena = NewChild<ArenaBuilder>("Arena");
+            Arena.Build(arenaHalfSize, obstacles, rockModelPrefab);
 
             env = NewChild<EnvironmentManager>("Environment");
             env.Init(null);
 
             Snake = NewChild<SnakeController>("Snake");
-            Snake.Init(arena, headModelPrefab);
+            Snake.Init(Arena, headModelPrefab);
 
-            food = NewChild<FoodSpawner>("Food");
-            food.Init(arena, Snake, foodModelPrefab, goldenModelPrefab);
+            fx = NewChild<ParticleFX>("FX");
+            fx.Init(arenaHalfSize);
+
+            food = NewChild<FoodSpawner>("Wildlife");
+            food.Init(Arena, Snake, fx.PreyDust, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
 
             Camera cam = Camera.main;
             if (cam == null)
@@ -75,7 +95,7 @@ namespace Snake3D
             }
             chase = cam.GetComponent<ChaseCamera>();
             if (chase == null) chase = cam.gameObject.AddComponent<ChaseCamera>();
-            chase.Init(Snake, arena);
+            chase.Init(Snake, Arena);
 
             postFx = NewChild<PostProcessSetup>("PostProcessing");
             postFx.Init(cam);
@@ -86,11 +106,8 @@ namespace Snake3D
             sound = NewChild<AudioSynth>("Audio");
             sound.Init();
 
-            fx = NewChild<ParticleFX>("FX");
-            fx.Init(arenaHalfSize);
-
             Levels = NewChild<Levels>("Levels");
-            Levels.Init(arena, env, fx, hazardModelPrefab);
+            Levels.Init(Arena, env, fx, hazardModelPrefab);
 
             NewChild<HudUI>("HUD").Init(this);
 
@@ -109,12 +126,19 @@ namespace Snake3D
         {
             Score = 0;
             Combo = 1;
+            PreyHunted = 0;
             comboTimer = 0f;
+            hitstopTimer = 0f;
+            LastCatchTimer = 0f;
+            LastCatchLabel = null;
+            LastDeathReason = DeathReason.None;
+            BoundaryWarning = 0f;
             Snake.ResetSnake();
             food.ResetFood();
             chase.Snap();
             fx.Clear();
             Levels.ResetLevels();
+            CurrentZoneName = WorldZones.GetZoneName(Arena.GetZoneAt(Snake.Head.position));
             State = GameState.Playing;
         }
 
@@ -126,10 +150,19 @@ namespace Snake3D
             bool playing = State == GameState.Playing;
             sound.Tick(Time.unscaledDeltaTime, playing && Snake.Boosting, playing ? InputReader.Turn() : 0f);
 
+            if (LastCatchTimer > 0f) LastCatchTimer = Mathf.Max(0f, LastCatchTimer - Time.unscaledDeltaTime);
+
+            // Kısa darbe dondurması (hitstop): av yakalama hissini keskinleştirir.
+            if (hitstopTimer > 0f)
+            {
+                hitstopTimer = Mathf.Max(0f, hitstopTimer - Time.unscaledDeltaTime);
+                return;
+            }
+
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             env.Tick(dt);
             postFx.Tick(dt, playing && Snake.Boosting);
-            if (State != GameState.Paused) fx.Tick(dt);
+            if (State != GameState.Paused) fx.Tick(dt, Snake.Head.position);
 
             switch (State)
             {
@@ -154,16 +187,27 @@ namespace Snake3D
         {
             if (!Snake.Tick(dt, InputReader.Turn(), InputReader.Boost()))
             {
-                EndGame();
+                EndGame(Snake.Starved ? DeathReason.Starved : DeathReason.Collision);
                 return;
             }
 
-            if (Snake.Boosting) fx.EmitBoostDust(Snake.TailPosition, dt);
-            Snake.UpdateMouthForFood(food.NearestFoodPosition);
+            if (Snake.JustStruck)
+            {
+                fx.StrikeBurst(Snake.Head.position, Snake.Forward);
+                sound.Strike();
+                chase.Punch(6.5f);
+            }
+            else if (Snake.Boosting)
+            {
+                fx.EmitBoostDust(Snake.TailPosition, dt);
+            }
+
+            BoundaryWarning = Arena.GetBoundaryProximity(Snake.Head.position);
+            CurrentZoneName = WorldZones.GetZoneName(Arena.GetZoneAt(Snake.Head.position));
 
             if (Levels.Tick(dt, Snake.Head.position))
             {
-                EndGame();
+                EndGame(DeathReason.Collision);
                 return;
             }
 
@@ -173,40 +217,49 @@ namespace Snake3D
                 if (comboTimer <= 0f) Combo = 1;
             }
 
-            bool ateFood, ateGolden;
-            food.Tick(dt, out ateFood, out ateGolden);
-            if (ateFood) Collect(10, 2, false);
-            if (ateGolden) Collect(50, 3, true);
+            PreySpawner.CaptureResult capture;
+            food.TickHunt(dt, Snake.CurrentCaptureBonus, out capture);
+            Snake.UpdateMouthForFood(food.NearestFoodPosition);
+            if (capture.captured) CollectPrey(capture);
         }
 
-        private void Collect(int points, int growth, bool isGolden)
+        private void CollectPrey(PreySpawner.CaptureResult capture)
         {
+            PreyHunted++;
             if (comboTimer > 0f) Combo = Mathf.Min(maxCombo, Combo + 1);
-            if (isGolden)
-            {
-                Combo = Mathf.Min(maxCombo, Combo + 1);
-                Snake.GiveBonusBoost(3f);
-            }
+            if (capture.isGolden) Combo = Mathf.Min(maxCombo, Combo + 1);
             comboTimer = comboWindow;
+
+            Snake.RestoreHunger(capture.hungerRestore);
+            if (capture.bonusBoostSeconds > 0f) Snake.GiveBonusBoost(capture.bonusBoostSeconds);
+            Snake.Grow(capture.growth);
+            Snake.PlayEatWave();
+
             Levels.OnFood(Snake.Head.position);
-            Score += points * Combo;
+            Score += capture.score * Combo;
             if (Score > HighScore)
             {
                 HighScore = Score;
                 PlayerPrefs.SetInt(HighScoreKey, HighScore);
             }
-            if (isGolden) fx.Golden(Snake.Head.position);
-            else fx.Food(Snake.Head.position);
-            Snake.Grow(growth);
-            Snake.PlayEatWave();
-            chase.Punch(isGolden ? 14f : 7f);
-            if (isGolden) sound.Bonus();
+
+            LastCatchLabel = "+" + (capture.score * Combo) + "  " + capture.label;
+            LastCatchTimer = 1.4f;
+
+            fx.PreyCatch(capture.position, capture.archetype);
+            bool heavy = capture.isGolden || capture.archetype == PreyArchetype.Boar;
+            hitstopTimer = heavy ? 0.068f : 0.042f;
+            chase.Punch(heavy ? 15f : 9f);
+            chase.Shake(heavy ? 0.28f : 0.14f, 0.18f);
+
+            if (capture.isGolden) sound.Bonus();
             else sound.Eat();
         }
 
-        private void EndGame()
+        private void EndGame(DeathReason reason)
         {
             State = GameState.GameOver;
+            LastDeathReason = reason;
             overTime = Time.unscaledTime;
             PlayerPrefs.Save();
             chase.Punch(22f);
