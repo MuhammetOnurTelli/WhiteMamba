@@ -31,6 +31,8 @@ namespace Snake3D
         public IReadOnlyList<PredatorAI> ActivePredators { get { return activeList; } }
         public string UrgentThreatLabel { get; private set; }
         public Color UrgentThreatColor { get; private set; }
+        public string LastEcoBanner { get; private set; }
+        public float LastEcoBannerTimer { get; private set; }
 
         private ArenaBuilder arena;
         private SnakeController snake;
@@ -43,6 +45,7 @@ namespace Snake3D
         private readonly List<PredatorAI> bearPool = new List<PredatorAI>();
         private readonly List<PredatorAI> activeList = new List<PredatorAI>(8);
         private float refillTimer;
+        private float ecoBannerCooldown;
 
         private static readonly PredatorSpec WolfSpec = new PredatorSpec
         {
@@ -166,6 +169,9 @@ namespace Snake3D
             foreach (var p in bearPool) p.Deactivate();
             UrgentThreatLabel = string.Empty;
             UrgentThreatColor = Color.white;
+            LastEcoBanner = string.Empty;
+            LastEcoBannerTimer = 0f;
+            ecoBannerCooldown = 0f;
             refillTimer = 2.5f;
 
             // İlk birkaç saniye nefes payı tanı; ilk 3 yırtıcı güvenli uzaklıkta başlar.
@@ -174,10 +180,12 @@ namespace Snake3D
             TrySpawnFrom(cougarPool, 1f);
         }
 
-        public void Tick(float dt, out HitEvent hitEvent)
+        public void Tick(float dt, out HitEvent hitEvent, bool playerWeak = false, bool playerConstricting = false)
         {
             hitEvent = default(HitEvent);
             UrgentThreatLabel = string.Empty;
+            if (LastEcoBannerTimer > 0f) LastEcoBannerTimer = Mathf.Max(0f, LastEcoBannerTimer - dt);
+            if (ecoBannerCooldown > 0f) ecoBannerCooldown = Mathf.Max(0f, ecoBannerCooldown - dt);
             if (snake == null || snake.Head == null || arena == null) return;
 
             Vector3 headPos = snake.Head.position;
@@ -200,7 +208,31 @@ namespace Snake3D
                     continue;
                 }
 
-                p.Tick(dt, headPos);
+                PredatorAI nearestBear = null;
+                if (p.Archetype != PredatorArchetype.Bear)
+                {
+                    float bestBearSq = float.MaxValue;
+                    for (int bi = 0; bi < activeList.Count; bi++)
+                    {
+                        PredatorAI other = activeList[bi];
+                        if (!other.Active || other.Archetype != PredatorArchetype.Bear) continue;
+                        Vector3 db = other.Position - p.Position;
+                        db.y = 0f;
+                        if (db.sqrMagnitude < bestBearSq)
+                        {
+                            bestBearSq = db.sqrMagnitude;
+                            nearestBear = other;
+                        }
+                    }
+                }
+
+                float aggroMult = EcologyRules.GetPlayerAggroMultiplier(
+                    p.Archetype,
+                    snake.Length,
+                    snake.Hunger,
+                    snake.Stamina,
+                    playerConstricting);
+                p.Tick(dt, headPos, aggroMult, nearestBear, preySpawner, OnEcoEvent);
 
                 Vector3 diff = headPos - p.Position;
                 diff.y = 0f;
@@ -263,6 +295,17 @@ namespace Snake3D
                     else TrySpawnFrom(bearPool, 1f);
                 }
             }
+        }
+
+        private void OnEcoEvent(string msg, Vector3 worldPos)
+        {
+            if (ecoBannerCooldown > 0f || snake == null || snake.Head == null) return;
+            Vector3 d = worldPos - snake.Head.position;
+            d.y = 0f;
+            if (d.sqrMagnitude > 95f * 95f) return;
+            LastEcoBanner = msg;
+            LastEcoBannerTimer = 3.2f;
+            ecoBannerCooldown = 4.2f;
         }
 
         private void TrySpawnFrom(List<PredatorAI> pool, float flankSign)

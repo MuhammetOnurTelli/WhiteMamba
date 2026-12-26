@@ -52,6 +52,16 @@ namespace Snake3D
         public float Wetness { get; private set; }
         public float InvulnerableTimer { get; private set; }
         public bool IsInvulnerable { get { return InvulnerableTimer > 0f; } }
+        public bool IsConstricting { get { return constrictTarget != null && !isSwallowing; } }
+        public bool IsSwallowing { get { return isSwallowing; } }
+        public PreyAI ConstrictTarget { get { return constrictTarget; } }
+        public float ConstrictionProgress { get; private set; }
+        public float ConstrictionGrip { get; private set; }
+        public Vector3 ConstrictionAnchor { get; private set; }
+        public Vector3 ConstrictionApproachDir { get; private set; }
+        public bool JustSwallowed { get; private set; }
+        public bool JustEscapedPrey { get; private set; }
+        public PreySpawner.CaptureResult PendingCapture { get; private set; }
         public float StrikeCooldownProgress
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
@@ -75,7 +85,14 @@ namespace Snake3D
         private readonly List<Vector3> spinePoints = new List<Vector3>();
         private readonly List<float> spineRadii = new List<float>();
         private readonly List<float> bornAt = new List<float>();
-        private readonly float[] waves = { -10f, -10f, -10f, -10f };
+        private readonly float[] waves = { -10f, -10f, -10f, -10f, -10f, -10f };
+        private readonly float[] waveStrengths = { 0.45f, 0.45f, 0.45f, 0.45f, 0.45f, 0.45f };
+
+        private PreyAI constrictTarget;
+        private bool isSwallowing;
+        private float swallowTimer;
+        private float coilAngle;
+        private float coilGraceTimer;
 
         private int nextWave;
         private int activeCount;
@@ -158,7 +175,16 @@ namespace Snake3D
             bonusBoostTime = 0f;
             clock = 0f;
             targetMouthOpen = 0f;
-            for (int i = 0; i < waves.Length; i++) waves[i] = -10f;
+            constrictTarget = null;
+            isSwallowing = false;
+            swallowTimer = 0f;
+            coilGraceTimer = 0f;
+            ConstrictionProgress = 0f;
+            ConstrictionGrip = 0f;
+            JustSwallowed = false;
+            JustEscapedPrey = false;
+            PendingCapture = default(PreySpawner.CaptureResult);
+            for (int i = 0; i < waves.Length; i++) { waves[i] = -10f; waveStrengths[i] = 0.45f; }
 
             float startY = arena != null ? arena.GetHeightAt(0f, -4f) : 0f;
             Vector3 start = new Vector3(0f, startY + HeadHeight, -4f);
@@ -230,11 +256,48 @@ namespace Snake3D
             knockbackVel += impulse;
         }
 
-        public void PlayEatWave()
+        public void PlayEatWave(float strength = 0.46f)
         {
             waves[nextWave] = clock;
+            waveStrengths[nextWave] = Mathf.Clamp(strength, 0.28f, 1.15f);
             nextWave = (nextWave + 1) % waves.Length;
             digestionGlow = 1f;
+        }
+
+        public void BeginConstriction(PreySpawner.CaptureResult capture)
+        {
+            if (capture.caughtPrey == null) return;
+            constrictTarget = capture.caughtPrey;
+            PendingCapture = capture;
+            constrictTarget.BeginGrapple();
+            ConstrictionAnchor = constrictTarget.Position;
+            ConstrictionApproachDir = Forward.sqrMagnitude > 0.001f ? Forward.normalized : Vector3.forward;
+            Vector3 offset = Head.position - ConstrictionAnchor;
+            offset.y = 0f;
+            coilAngle = offset.sqrMagnitude > 0.001f ? Mathf.Atan2(offset.z, offset.x) : 0f;
+            ConstrictionProgress = 0f;
+            ConstrictionGrip = 1f;
+            isSwallowing = false;
+            swallowTimer = 0f;
+            strikeTimer = 0f;
+        }
+
+        public void AbortConstriction(bool escaped)
+        {
+            if (constrictTarget != null && escaped)
+            {
+                Vector3 esc = constrictTarget.Position - Head.position;
+                esc.y = 0f;
+                if (esc.sqrMagnitude < 0.001f) esc = Forward;
+                constrictTarget.ReleaseFromGrapple(esc.normalized);
+            }
+            constrictTarget = null;
+            isSwallowing = false;
+            swallowTimer = 0f;
+            ConstrictionProgress = 0f;
+            ConstrictionGrip = 0f;
+            coilGraceTimer = 0.65f;
+            if (escaped) JustEscapedPrey = true;
         }
 
         public void GiveBonusBoost(float seconds)
@@ -296,8 +359,20 @@ namespace Snake3D
             strikeAnimTime += dt;
             digestionGlow = Mathf.MoveTowards(digestionGlow, 0f, dt * 1.4f);
             if (InvulnerableTimer > 0f) InvulnerableTimer = Mathf.Max(0f, InvulnerableTimer - dt);
+            if (coilGraceTimer > 0f) coilGraceTimer = Mathf.Max(0f, coilGraceTimer - dt);
             JustStruck = false;
+            JustSwallowed = false;
+            JustEscapedPrey = false;
             Starved = false;
+
+            if (isSwallowing)
+            {
+                return TickSwallowing(dt);
+            }
+            if (IsConstricting)
+            {
+                return TickConstriction(dt, turnInput, boostInput);
+            }
 
             if (strikeCdTimer > 0f) strikeCdTimer = Mathf.Max(0f, strikeCdTimer - dt);
             if (strikeTimer > 0f) strikeTimer = Mathf.Max(0f, strikeTimer - dt);
@@ -393,6 +468,125 @@ namespace Snake3D
             return alive;
         }
 
+        private bool TickSwallowing(float dt)
+        {
+            swallowTimer -= dt;
+            Boosting = false;
+            targetMouthOpen = 1.42f;
+            UpdateWetness(dt);
+
+            float gy = arena != null ? arena.GetHeightAt(ConstrictionAnchor.x, ConstrictionAnchor.z) : 0f;
+            float surfY = arena != null ? Mathf.Max(gy, arena.WaterLevel - 0.10f) : gy;
+            Vector3 targetPos = new Vector3(ConstrictionAnchor.x, surfY + HeadHeight + 0.08f, ConstrictionAnchor.z);
+            Head.position = Vector3.Lerp(Head.position, targetPos, 1f - Mathf.Exp(-14f * dt));
+            Vector3 toAnchor = ConstrictionAnchor - Head.position;
+            toAnchor.y = 0f;
+            if (toAnchor.sqrMagnitude > 0.01f)
+            {
+                Forward = toAnchor.normalized;
+                heading = Mathf.Atan2(Forward.x, Forward.z) * Mathf.Rad2Deg;
+                Head.rotation = Quaternion.Slerp(Head.rotation, Quaternion.LookRotation(Forward, Vector3.up), 1f - Mathf.Exp(-12f * dt));
+            }
+            RecordPath();
+            UpdateBody(dt);
+            if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.72f + digestionGlow * 0.4f, Wetness);
+
+            if (swallowTimer <= 0f)
+            {
+                isSwallowing = false;
+                constrictTarget = null;
+                coilGraceTimer = 0.65f;
+                targetMouthOpen = 0f;
+            }
+            return true;
+        }
+
+        private bool TickConstriction(float dt, float turnInput, bool boostInput)
+        {
+            if (constrictTarget == null || !constrictTarget.Alive)
+            {
+                AbortConstriction(false);
+                return true;
+            }
+
+            if (exhausted && !boostInput) exhausted = false;
+            bool squeezing = boostInput && !exhausted && Stamina > 0.02f;
+            Boosting = squeezing;
+
+            float baseRate = 1f / EcologyRules.GetConstrictionDuration(constrictTarget.Archetype);
+            if (squeezing)
+            {
+                ConstrictionProgress = Mathf.Min(1f, ConstrictionProgress + baseRate * 1.85f * dt);
+                Stamina = Mathf.Max(0f, Stamina - 0.26f * dt);
+                if (Stamina <= 0f) exhausted = true;
+                ConstrictionGrip = Mathf.Min(1f, ConstrictionGrip + 0.45f * dt);
+            }
+            else
+            {
+                ConstrictionProgress = Mathf.Min(1f, ConstrictionProgress + baseRate * 0.65f * dt);
+                float gripDecay = constrictTarget.Archetype == PreyArchetype.Boar ? 0.34f : 0.20f;
+                ConstrictionGrip -= gripDecay * dt;
+                Stamina = Mathf.Min(1f, Stamina + boostRegen * 0.35f * dt);
+            }
+
+            if (Mathf.Abs(turnInput) > 0.75f)
+                ConstrictionGrip -= 0.90f * dt;
+
+            Hunger = Mathf.Max(0f, Hunger - hungerDrainPerSecond * 0.55f * dt);
+            if (Hunger <= 0f)
+            {
+                AbortConstriction(true);
+                Starved = true;
+                return false;
+            }
+
+            // Avın etrafında giderek daralan sarmal (coil) hareketi
+            float coilRadius = Mathf.Lerp(1.42f, 0.72f, ConstrictionProgress);
+            coilAngle += (squeezing ? 6.8f : 4.6f) * dt;
+            float px = ConstrictionAnchor.x + Mathf.Cos(coilAngle) * coilRadius;
+            float pz = ConstrictionAnchor.z + Mathf.Sin(coilAngle) * coilRadius;
+            float gy = arena != null ? arena.GetHeightAt(px, pz) : 0f;
+            float surfY = arena != null ? Mathf.Max(gy, arena.WaterLevel - 0.10f) : gy;
+            Head.position = new Vector3(px, surfY + HeadHeight + (squeezing ? 0.08f : 0f), pz);
+
+            Vector3 tangent = new Vector3(-Mathf.Sin(coilAngle), 0f, Mathf.Cos(coilAngle));
+            Forward = tangent.normalized;
+            heading = Mathf.Atan2(Forward.x, Forward.z) * Mathf.Rad2Deg;
+            Head.rotation = Quaternion.Slerp(Head.rotation, Quaternion.LookRotation(Forward, Vector3.up) * Quaternion.Euler(0f, 0f, -16f), 1f - Mathf.Exp(-14f * dt));
+            RecordPath();
+            UpdateWetness(dt);
+
+            targetMouthOpen = Mathf.Lerp(0.55f, 1.05f, ConstrictionProgress);
+            UpdateBody(dt);
+            if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, squeezing ? 0.55f : 0.25f, Wetness);
+
+            if (ConstrictionProgress >= 1f)
+            {
+                isSwallowing = true;
+                swallowTimer = 0.36f;
+                JustSwallowed = true;
+                constrictTarget.BeginSwallow(Head.position);
+                PlayEatWave(EcologyRules.GetBolusStrength(constrictTarget.Archetype));
+            }
+            else if (ConstrictionGrip <= 0f)
+            {
+                AbortConstriction(true);
+            }
+            return true;
+        }
+
+        private void UpdateWetness(float dt)
+        {
+            float groundY = arena != null ? arena.GetHeightAt(Head.position.x, Head.position.z) : 0f;
+            InWater = arena != null && groundY < arena.WaterLevel;
+            bool nearShore = arena != null && groundY < arena.WaterLevel + 0.35f;
+            if (InWater) Wetness = Mathf.MoveTowards(Wetness, 1f, dt * 2.4f);
+            else if (nearShore) Wetness = Mathf.MoveTowards(Wetness, Mathf.Max(Wetness, 0.48f), dt * 0.8f);
+            else Wetness = Mathf.MoveTowards(Wetness, 0f, dt / 9f);
+        }
+
         // 3 aşamalı görsel atılma animasyonu: Geri çekilme (anticipation) -> Öne hamle (lunge) -> Toparlanma
         private void AnimateHeadStrikeVisual()
         {
@@ -486,7 +680,8 @@ namespace Snake3D
                     clock,
                     waves,
                     arena,
-                    gaitScale);
+                    gaitScale,
+                    waveStrengths);
             }
         }
 
@@ -494,6 +689,7 @@ namespace Snake3D
         {
             Vector3 head = Head.position;
             if (arena != null && arena.IsBlocked(head, headRadius * 0.85f)) return true;
+            if (IsConstricting || isSwallowing || coilGraceTimer > 0f) return false;
 
             for (int i = neckSegmentsToSkip; i < activeCount; i++)
             {

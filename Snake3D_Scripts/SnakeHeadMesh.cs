@@ -104,8 +104,8 @@ namespace Snake3D
 
         public void UpdateAnimations(float clock, float dt, float targetMouthOpen)
         {
-            // Alt çene yumuşak açılma (yeme yaklaşırken avlanma animasyonu)
-            currentMouth = Mathf.Lerp(currentMouth, Mathf.Clamp01(targetMouthOpen), 1f - Mathf.Exp(-10f * dt));
+            // Alt çene yumuşak açılma (yutma sırasında 49°'ye kadar çene kilidini açar)
+            currentMouth = Mathf.Lerp(currentMouth, Mathf.Clamp(targetMouthOpen, 0f, 1.45f), 1f - Mathf.Exp(-10f * dt));
             if (lowerJaw != null)
                 lowerJaw.localRotation = Quaternion.Euler(currentMouth * 34f, 0f, 0f);
 

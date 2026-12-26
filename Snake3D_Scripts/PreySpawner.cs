@@ -13,6 +13,9 @@ namespace Snake3D
         public struct CaptureResult
         {
             public bool captured;
+            public PreyAI caughtPrey;
+            public bool needsConstriction;
+            public bool wasScavenged;
             public PreyArchetype archetype;
             public string label;
             public Vector3 position;
@@ -233,7 +236,12 @@ namespace Snake3D
             UpdateNearest();
         }
 
-        public void Tick(float dt, float strikeCaptureBonus, out CaptureResult capture)
+        public void Tick(
+            float dt,
+            float strikeCaptureBonus,
+            out CaptureResult capture,
+            bool playerBusy = false,
+            IReadOnlyList<PredatorAI> predators = null)
         {
             capture = default(CaptureResult);
             Vector3 headPos = snake.Head.position;
@@ -245,7 +253,7 @@ namespace Snake3D
             for (int i = 0; i < activeList.Count; i++)
             {
                 var p = activeList[i];
-                if (p.Alive && p.Archetype == PreyArchetype.Deer)
+                if (p.Alive && !p.IsDowned && !p.IsGrappled && p.Archetype == PreyArchetype.Deer)
                 {
                     deerCentroid += p.Position;
                     deerCount++;
@@ -264,14 +272,39 @@ namespace Snake3D
                 }
 
                 // 1000x1000m dünyada uzaklaşan avları havuza geri al (oyuncu çevresinde canlı ekosistem).
-                if (prey.Alive && !prey.Spec.isGolden && (prey.Position - headPos).sqrMagnitude > recycleRadius * recycleRadius)
+                if (prey.Alive && !prey.IsGrappled && !prey.Spec.isGolden && (prey.Position - headPos).sqrMagnitude > recycleRadius * recycleRadius)
                 {
                     prey.Deactivate();
                     activeList.RemoveAt(i);
                     continue;
                 }
 
-                bool stillAlive = prey.Tick(dt, headPos, headFwd, deerCentroid, hasDeerHerd);
+                // En yakın avlanan rakip yırtıcı (Kurt/Puma) varsa av ondan da kaçsın.
+                Vector3 predThreatPos = Vector3.zero;
+                bool hasPredThreat = false;
+                if (predators != null && prey.CanBeHuntedByPredator)
+                {
+                    float bestPSq = prey.Spec.detectRadius * prey.Spec.detectRadius;
+                    for (int pi = 0; pi < predators.Count; pi++)
+                    {
+                        var pred = predators[pi];
+                        if (pred == null || !pred.Active || pred.Archetype == PredatorArchetype.Bear) continue;
+                        if (pred.CurrentState != PredatorAI.State.HuntPrey
+                            && pred.CurrentState != PredatorAI.State.Stalk
+                            && pred.CurrentState != PredatorAI.State.Pounce) continue;
+                        Vector3 dp = pred.Position - prey.Position;
+                        dp.y = 0f;
+                        float sq = dp.sqrMagnitude;
+                        if (sq < bestPSq)
+                        {
+                            bestPSq = sq;
+                            predThreatPos = pred.Position;
+                            hasPredThreat = true;
+                        }
+                    }
+                }
+
+                bool stillAlive = prey.Tick(dt, headPos, headFwd, deerCentroid, hasDeerHerd, predThreatPos, hasPredThreat);
                 if (!stillAlive)
                 {
                     activeList.RemoveAt(i);
@@ -280,16 +313,20 @@ namespace Snake3D
                     continue;
                 }
 
-                if (!prey.Alive) continue; // Takla animasyonunda olan av tekrar yakalanmasın.
+                if (playerBusy || !prey.Alive || prey.IsGrappled || prey.IsSwallowing || prey.IsEscapeImmune) continue;
 
                 Vector3 d = prey.Position - headPos;
                 d.y = 0f;
                 float catchR = prey.Spec.captureRadius + snake.headRadius + strikeCaptureBonus;
                 if (!capture.captured && d.sqrMagnitude < catchR * catchR)
                 {
+                    bool needConstrict = EcologyRules.RequiresConstriction(prey.Archetype, prey.IsDowned);
                     capture = new CaptureResult
                     {
                         captured = true,
+                        caughtPrey = prey,
+                        needsConstriction = needConstrict,
+                        wasScavenged = prey.IsDowned,
                         archetype = prey.Archetype,
                         label = prey.Spec.label,
                         position = prey.Position + Vector3.up * 0.6f,
@@ -301,9 +338,12 @@ namespace Snake3D
                         isGolden = prey.Spec.isGolden,
                         color = prey.Spec.blipColor
                     };
-                    prey.BeginCaptureTumble(headFwd);
-                    if (capture.isGolden)
-                        goldenTimer = UnityEngine.Random.Range(goldenDelay.x, goldenDelay.y);
+                    if (!needConstrict)
+                    {
+                        prey.BeginSwallow(headPos);
+                        if (capture.isGolden)
+                            goldenTimer = UnityEngine.Random.Range(goldenDelay.x, goldenDelay.y);
+                    }
                 }
             }
 
@@ -338,20 +378,53 @@ namespace Snake3D
             UpdateNearest();
         }
 
-        /// <summary>Kurt gibi rakip yırtıcıların küçük avları (tavşan / kurbağa) çalmasını sağlar.</summary>
+        /// <summary>Kurt/puma için ekoloji kurallarına uygun en yakın canlı avı bulur.</summary>
+        public bool TryFindPreyForPredator(PredatorArchetype predType, Vector3 predPos, float searchRadius, out PreyAI target)
+        {
+            target = null;
+            float bestSq = searchRadius * searchRadius;
+            for (int i = 0; i < activeList.Count; i++)
+            {
+                PreyAI p = activeList[i];
+                if (!p.CanBeHuntedByPredator) continue;
+                if (!EcologyRules.CanPredatorHuntPrey(predType, p.Archetype)) continue;
+                Vector3 d = p.Position - predPos;
+                d.y = 0f;
+                float sq = d.sqrMagnitude;
+                if (sq < bestSq)
+                {
+                    bestSq = sq;
+                    target = p;
+                }
+            }
+            return target != null;
+        }
+
+        /// <summary>Kurt gibi rakip yırtıcıların küçük avları devirip leş olarak bırakmasını sağlar.</summary>
         public bool TryStealPreyNear(Vector3 pos, float radius)
         {
+            Vector3 killPos;
+            string label;
+            return TryStealPreyNear(pos, radius, out killPos, out label);
+        }
+
+        public bool TryStealPreyNear(Vector3 pos, float radius, out Vector3 killPos, out string preyLabel)
+        {
+            killPos = Vector3.zero;
+            preyLabel = null;
             float rSq = radius * radius;
             for (int i = 0; i < activeList.Count; i++)
             {
                 PreyAI p = activeList[i];
-                if (!p.Alive) continue;
+                if (!p.CanBeHuntedByPredator) continue;
                 if (p.Archetype != PreyArchetype.Rabbit && p.Archetype != PreyArchetype.RiverFrog) continue;
                 Vector3 d = p.Position - pos;
                 d.y = 0f;
                 if (d.sqrMagnitude <= rSq)
                 {
-                    p.BeginPredatorSteal(d.sqrMagnitude > 0.001f ? -d.normalized : Vector3.forward);
+                    killPos = p.Position;
+                    preyLabel = p.Spec.label;
+                    p.BeginDownedCarcass(12f);
                     return true;
                 }
             }
@@ -539,7 +612,7 @@ namespace Snake3D
             Vector3 head = snake.Head.position;
             for (int i = 0; i < activeList.Count; i++)
             {
-                if (!activeList[i].Alive) continue;
+                if (!activeList[i].Alive || activeList[i].IsGrappled || activeList[i].IsSwallowing) continue;
                 float sq = (activeList[i].Position - head).sqrMagnitude;
                 if (sq < best)
                 {

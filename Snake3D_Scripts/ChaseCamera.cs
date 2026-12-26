@@ -71,6 +71,13 @@ namespace Snake3D
                 look = head + snake.Forward * 5.0f;
                 pos = look + new Vector3(0f, 42f, -22f) * fit;
             }
+            else if (snake.IsConstricting || snake.IsSwallowing)
+            {
+                // Boğma/yutma sırasında kamera dönmeden sabit bir açıyla sarmalı çerçeveler.
+                Vector3 approach = snake.ConstrictionApproachDir.sqrMagnitude > 0.001f ? snake.ConstrictionApproachDir.normalized : Vector3.forward;
+                look = snake.ConstrictionAnchor + Vector3.up * 0.45f;
+                pos = look - approach * (distance * 0.74f) + Vector3.up * (height * 0.86f);
+            }
             else
             {
                 pos = head - snake.Forward * distance + Vector3.up * height;

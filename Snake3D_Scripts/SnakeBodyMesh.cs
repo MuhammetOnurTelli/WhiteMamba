@@ -83,7 +83,8 @@ namespace Snake3D
             float clock,
             float[] eatWaves,
             ArenaBuilder arena,
-            float gaitFreqScale = 1f)
+            float gaitFreqScale = 1f,
+            float[] waveStrengths = null)
         {
             if (mesh == null || path == null || path.Length == 0) return;
 
@@ -131,7 +132,7 @@ namespace Snake3D
                 // Her gövde halkası GetHeightAt ile arazi eğimine tam oturur; derin göl/nehirde su yüzeyinde yüzer.
                 float slitherLift = Mathf.Sin(clock * 6f - arcBuffer[i] * 2.1f) * 0.015f;
                 float breathe = 1f + Mathf.Sin(clock * 2.6f - t * 2.0f) * 0.032f;
-                float radius = ComputeRadius(t, arcBuffer[i], baseRadius, clock, eatWaves) * breathe;
+                float radius = ComputeRadius(t, arcBuffer[i], baseRadius, clock, eatWaves, waveStrengths) * breathe;
                 float groundY = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
                 float surfY = arena != null ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
                 pos.y = surfY + radius * 0.66f + slitherLift;
@@ -249,7 +250,7 @@ namespace Snake3D
             mesh.bounds = new Bounds(headPos, Vector3.one * (totalLen * 2.2f + 10f));
         }
 
-        private static float ComputeRadius(float t, float arcDist, float baseRadius, float clock, float[] eatWaves)
+        private static float ComputeRadius(float t, float arcDist, float baseRadius, float clock, float[] eatWaves, float[] waveStrengths = null)
         {
             // Gerçekçi anatomik incelme: ince boyun (0.76x), kaslı orta gövde (1.12x), uzun kırbaç kuyruk (0.045x)
             float neckPinch = Mathf.Lerp(0.76f, 1.0f, Mathf.Clamp01(t / 0.11f));
@@ -258,15 +259,18 @@ namespace Snake3D
             float tailTaper = Mathf.Lerp(1.0f, 0.78f, Mathf.Clamp01(t / 0.62f)) * Mathf.Lerp(1.0f, 0.058f, tailT * tailT);
             float r = baseRadius * neckPinch * bellyBulk * tailTaper;
 
-            // Yutulan yemin gövdeden aşağı ilerleyen organik şişkinlik dalgası
+            // Yutulan avın boyun ve gövdeden yavaşça ilerleyen gerçekçi sindirim şişkinliği (bolus)
             if (eatWaves != null)
             {
                 float waveBoost = 0f;
                 for (int w = 0; w < eatWaves.Length; w++)
                 {
-                    float dist = arcDist - (clock - eatWaves[w]) * 14f;
-                    if (Mathf.Abs(dist) < 2.2f)
-                        waveBoost = Mathf.Max(waveBoost, 0.46f * Mathf.Exp(-dist * dist * 1.05f));
+                    float dist = arcDist - (clock - eatWaves[w]) * 8.2f;
+                    if (Mathf.Abs(dist) < 3.0f)
+                    {
+                        float strength = (waveStrengths != null && w < waveStrengths.Length) ? waveStrengths[w] : 0.46f;
+                        waveBoost = Mathf.Max(waveBoost, strength * Mathf.Exp(-dist * dist * 0.58f));
+                    }
                 }
                 r *= 1f + waveBoost;
             }

@@ -60,6 +60,8 @@ namespace Snake3D
         public IReadOnlyList<PredatorAI> ActivePredators { get { return predators != null ? predators.ActivePredators : System.Array.Empty<PredatorAI>(); } }
         public string UrgentThreatLabel { get { return predators != null ? predators.UrgentThreatLabel : string.Empty; } }
         public Color UrgentThreatColor { get { return predators != null ? predators.UrgentThreatColor : Color.red; } }
+        public string LastEcoBanner { get { return predators != null ? predators.LastEcoBanner : string.Empty; } }
+        public float LastEcoBannerTimer { get { return predators != null ? predators.LastEcoBannerTimer : 0f; } }
         public Vector3 NearestPreyPosition { get { return food != null ? food.NearestFoodPosition : Vector3.zero; } }
         public PreyAI GoldenPrey { get { return food != null ? food.GoldenPrey : null; } }
         public bool Muted { get { return sound != null && sound.Muted; } }
@@ -238,6 +240,24 @@ namespace Snake3D
             }
             wasInWater = Snake.InWater;
 
+            if (Snake.IsConstricting && Snake.Boosting)
+            {
+                if (sound != null) sound.CoilSqueeze();
+                if (!Snake.InWater) fx.EmitBoostDust(Snake.ConstrictionAnchor, dt);
+            }
+            if (Snake.JustSwallowed)
+            {
+                if (sound != null) sound.Swallow();
+                CollectPrey(Snake.PendingCapture, false, false);
+            }
+            if (Snake.JustEscapedPrey)
+            {
+                LastCatchLabel = "AV KURTULDU!";
+                LastCatchTimer = 1.3f;
+                if (chase != null) chase.Shake(0.22f, 0.20f);
+                fx.PreyDust(Snake.ConstrictionAnchor);
+            }
+
             if (Snake.JustStruck)
             {
                 fx.StrikeBurst(Snake.Head.position, Snake.Forward);
@@ -275,14 +295,31 @@ namespace Snake3D
             lastHeadPos = Snake.Head.position;
 
             PreySpawner.CaptureResult capture;
-            food.TickHunt(dt, Snake.CurrentCaptureBonus, out capture);
-            Snake.UpdateMouthForFood(food.NearestFoodPosition);
-            if (capture.captured) CollectPrey(capture);
+            bool snakeBusy = Snake.IsConstricting || Snake.IsSwallowing;
+            food.TickHunt(dt, Snake.CurrentCaptureBonus, out capture, snakeBusy, ActivePredators);
+            if (!snakeBusy) Snake.UpdateMouthForFood(food.NearestFoodPosition);
+            if (capture.captured)
+            {
+                if (capture.needsConstriction)
+                {
+                    Snake.BeginConstriction(capture);
+                    hitstopTimer = 0.042f;
+                    if (chase != null) chase.Punch(10f);
+                    if (sound != null) sound.Strike();
+                    fx.StrikeBurst(capture.position, Snake.Forward);
+                    if (postFx != null) postFx.TriggerImpactFlash(0.45f);
+                }
+                else
+                {
+                    CollectPrey(capture, capture.wasScavenged, true);
+                }
+            }
 
             if (predators != null)
             {
                 PredatorSpawner.HitEvent hit;
-                predators.Tick(dt, out hit);
+                bool playerWeak = Snake.Length < 14 || Snake.Hunger < 0.45f || Snake.Stamina < 0.35f;
+                predators.Tick(dt, out hit, playerWeak, Snake.IsConstricting);
                 if (hit.counterStrike)
                 {
                     Score += 60;
@@ -305,6 +342,7 @@ namespace Snake3D
                 }
                 else if (hit.hitPlayer)
                 {
+                    if (Snake.IsConstricting) Snake.AbortConstriction(true);
                     Snake.RestoreStamina(-hit.staminaDrain);
                     Snake.ApplyKnockback(hit.knockbackDir * hit.knockbackForce);
                     bool survived = Snake.LoseSegments(hit.segmentDamage);
@@ -327,7 +365,7 @@ namespace Snake3D
             }
         }
 
-        private void CollectPrey(PreySpawner.CaptureResult capture)
+        private void CollectPrey(PreySpawner.CaptureResult capture, bool wasScavenged = false, bool triggerWave = true)
         {
             PreyHunted++;
             if (comboTimer > 0f) Combo = Mathf.Min(maxCombo, Combo + 1);
@@ -338,18 +376,19 @@ namespace Snake3D
             if (capture.staminaRestore > 0f) Snake.RestoreStamina(capture.staminaRestore);
             if (capture.bonusBoostSeconds > 0f) Snake.GiveBonusBoost(capture.bonusBoostSeconds);
             Snake.Grow(capture.growth);
-            Snake.PlayEatWave();
+            if (triggerWave) Snake.PlayEatWave(EcologyRules.GetBolusStrength(capture.archetype));
 
             Levels.OnFood(Snake.Head.position);
-            Score += capture.score * Combo;
+            int gained = capture.score * Combo + (wasScavenged ? 15 : 0);
+            Score += gained;
             if (Score > HighScore)
             {
                 HighScore = Score;
                 PlayerPrefs.SetInt(HighScoreKey, HighScore);
             }
 
-            LastCatchLabel = "+" + (capture.score * Combo) + "  " + capture.label;
-            LastCatchTimer = 1.4f;
+            LastCatchLabel = (wasScavenged ? "LEŞ KAPILDI! +" : "+") + gained + "  " + capture.label;
+            LastCatchTimer = 1.55f;
 
             fx.PreyCatch(capture.position, capture.archetype);
             if (!Snake.InWater) fx.GrassLeafBurst(capture.position);

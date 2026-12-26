@@ -40,6 +40,13 @@
   - **Puma:** alçalarak pusu kurma, yüksek hızlı atılma (`12.2 m/s`).
   - **Ayı:** tepe/sırt bölgesi koruyucu (`40m` yarıçap), şaha kalkarak kükreme uyarısı.
   - **Adil Çatışma & Karşı Hamle (Counter-Strike):** Yırtıcı darbesi `3–4` segment kaybı, stamina düşüşü, geri tepme ve `1.8 sn` dokunulmazlık verir (yalnızca boy `<= 4` ise ölümcüldür). **`Shift`/`Space` Strike aktifken** Kurt veya Puma'ya kafa kafaya atılmak yırtıcıyı `5 sn` püskürtür ve **`+60` skor** kazandırır.
+- **Ekoloji Fraksiyon Matrisi (`EcologyRules.cs`):**
+  - **Kurt / Puma:** `Tavşan`, `Nehir Kurbağası` ve `Geyik` avlarlar (avlar yırtıcılardan da kaçar); **Ayı** bölgesine (`18–20m`) asla saldırmaz, mesafeyi koruyarak geri çekilir (`Yield`). Yılan zayıfsa (`Uzunluk < 14`, `Açlık < %45`, `Enerji < %35`) veya av boğuyorsa kurtlar daha saldırgan yaklaşır.
+  - **Ayı:** tepe/sırt bölgesini (`40m`) korur, küçük avları görmezden gelir ve yaklaşan Kurt/Puma'ları uzaklaştırır.
+  - **Leş / Fırsat Ganimeti (`Kill-Steal`):** Kurt veya Puma bir avı devirdiğinde av `12 sn` boyunca yerde parlayan sarı leş olarak kalır (radarda nabızlı kehribar nokta); oyuncu kaparsa boğmadan anında yutar ve **`+15` ekstra skor** kazanır.
+- **Boğma & Yutma Döngüsü (`Constriction & Bolus`):**
+  - Küçük/sucul avlar (`Tavşan`, `Nehir Kurbağası`, `Leş`) anında yakalanıp yutulur.
+  - Orta/büyük canlı avlar (**Geyik `1.35 sn`**, **Altın Geyik `1.65 sn`**, **Yaban Domuzu `1.90 sn`**) **boğma sarmalı** gerektirir: yılan avın etrafına sarılır, `Shift/Space` basılı tutmak staminayı hafif harcayarak sıkmayı hızlandırır (`A/D` basılı tutmak bırakır). Yutma sırasında alt çene `49°`'ye kadar açılır ve avın **sindirim şişkinliği (bolus)** boyun/gövdeden yavaşça kuyruğa ilerler.
 - **Anatomi, Islaklık & Hareket:** Üst damakta açılır fildişi zehir dişleri, zehir bezi yanakları, ince boyun → kaslı orta gövde → uzun kırbaç kuyruk profili, yokuş/atılmaya duyarlı `concertina/serpentine` yürüyüş ve suda/kıyıda ıslak parlaklık (`~ ISLAK` göstergesi, karada `~9 sn`'de kurur).
 - **Kamera & Fizik:** `SnakeController` alt adım içinde (`120 Hz`) yüksekliği günceller; `ChaseCamera` hem hedef hem `SmoothDamp` sonrası ara noktaları kontrol ederek tepelerin altına girmez.
 - **İsteğe Bağlı Model Kancaları (`GameManager` Inspector):** `rabbitModelPrefab`, `deerModelPrefab`, `boarModelPrefab`, `goldenStagModelPrefab`, `frogModelPrefab`, `wolfModelPrefab`, `cougarModelPrefab`, `bearModelPrefab`.

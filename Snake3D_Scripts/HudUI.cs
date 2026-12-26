@@ -123,6 +123,24 @@ namespace Snake3D
                 GUI.color = prev;
             }
 
+            if (game.State == GameState.Playing && game.LastEcoBannerTimer > 0f && !string.IsNullOrEmpty(game.LastEcoBanner))
+            {
+                Color prev = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(game.LastEcoBannerTimer));
+                var er = new Rect(w * 0.5f - 205, 200, 410, 28);
+                GUI.DrawTexture(er, panelTex);
+                GUI.DrawTexture(new Rect(er.x + 12, er.y + 24, er.width - 24, 2f), dotGold);
+                var eStyle = new GUIStyle(badgeStyle);
+                eStyle.normal.textColor = new Color(1.0f, 0.88f, 0.48f);
+                GUI.Label(er, game.LastEcoBanner, eStyle);
+                GUI.color = prev;
+            }
+
+            if (game.State == GameState.Playing && game.Snake.IsConstricting && game.Snake.ConstrictTarget != null)
+            {
+                DrawConstrictionMeter(w, h);
+            }
+
             if (game.Levels != null)
             {
                 float alpha = game.Levels.BannerAlpha;
@@ -303,8 +321,16 @@ namespace Snake3D
                 float dz = prey[i].Position.z - sp.z;
                 Vector2 v = new Vector2(dx, dz) / radarRange;
                 if (v.sqrMagnitude > 1f) v.Normalize();
-                float sz = prey[i].Spec.isGolden ? 7.5f : 4.5f;
-                GUI.color = prey[i].Spec.blipColor;
+                float sz = prey[i].IsDowned ? 6.5f : (prey[i].Spec.isGolden ? 7.5f : 4.5f);
+                if (prey[i].IsDowned)
+                {
+                    float scavPulse = 0.55f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 7f)) * 0.45f;
+                    GUI.color = new Color(1.0f, 0.72f, 0.18f, scavPulse);
+                }
+                else
+                {
+                    GUI.color = prey[i].Spec.blipColor;
+                }
                 GUI.DrawTexture(new Rect(cx + v.x * rPx - sz * 0.5f, cy - v.y * rPx - sz * 0.5f, sz, sz), dotWhite);
             }
             GUI.color = prev;
@@ -350,6 +376,22 @@ namespace Snake3D
             Vector2 v = new Vector2(worldPos.x - sp.x, worldPos.z - sp.z) / range;
             if (v.sqrMagnitude > 1f) v.Normalize();
             GUI.DrawTexture(new Rect(cx + v.x * rPx - size * 0.5f, cy - v.y * rPx - size * 0.5f, size, size), tex);
+        }
+
+        private void DrawConstrictionMeter(float w, float h)
+        {
+            var box = new Rect(w * 0.5f - 165, h - 104, 330, 82);
+            GUI.DrawTexture(box, panelTex);
+            GUI.DrawTexture(new Rect(box.x + 12, box.y + 8, box.width - 24, 2f), boostTex);
+
+            string targetName = game.Snake.ConstrictTarget.Spec.label.ToUpper();
+            GUI.Label(new Rect(box.x + 14, box.y + 12, box.width - 28, 18), "BOĞMA: " + targetName, badgeStyle);
+            DrawBar(new Rect(box.x + 16, box.y + 34, box.width - 32, 9), game.Snake.ConstrictionProgress, boostTex);
+            DrawBar(new Rect(box.x + 16, box.y + 47, box.width - 32, 6), game.Snake.ConstrictionGrip,
+                game.Snake.ConstrictionGrip < 0.35f ? hungerLowTex : staminaTex);
+
+            var hintStyle = new GUIStyle(label) { fontSize = 11, alignment = TextAnchor.MiddleCenter };
+            GUI.Label(new Rect(box.x + 8, box.y + 57, box.width - 16, 18), "Shift/Space: Sıkıştır   •   A/D: Bırak", hintStyle);
         }
 
         private void DrawStateOverlay(float w, float h)

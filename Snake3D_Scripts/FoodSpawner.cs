@@ -53,11 +53,16 @@ namespace Snake3D
             if (preySpawner != null) preySpawner.ResetWildlife();
         }
 
-        public void TickHunt(float dt, float strikeCaptureBonus, out PreySpawner.CaptureResult capture)
+        public void TickHunt(
+            float dt,
+            float strikeCaptureBonus,
+            out PreySpawner.CaptureResult capture,
+            bool playerBusy = false,
+            IReadOnlyList<PredatorAI> predators = null)
         {
             if (preySpawner != null)
             {
-                preySpawner.Tick(dt, strikeCaptureBonus, out capture);
+                preySpawner.Tick(dt, strikeCaptureBonus, out capture, playerBusy, predators);
                 return;
             }
             capture = default(PreySpawner.CaptureResult);

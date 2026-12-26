@@ -46,7 +46,12 @@ namespace Snake3D
         public PreyArchetype Archetype { get; private set; }
         public PreySpec Spec { get; private set; }
         public bool Alive { get; private set; }
-        public bool Dying { get { return tumbleTimer > 0f; } }
+        public bool Dying { get { return tumbleTimer > 0f || IsSwallowing; } }
+        public bool IsGrappled { get; private set; }
+        public bool IsSwallowing { get; private set; }
+        public bool IsDowned { get; private set; }
+        public bool IsEscapeImmune { get { return escapeImmunityTimer > 0f; } }
+        public bool CanBeHuntedByPredator { get { return Alive && !IsGrappled && !IsSwallowing && !IsDowned; } }
         public float Alertness { get; private set; }
         public Vector3 Position { get { return transform.position; } }
         public Vector3 Forward { get { return transform.forward; } }
@@ -66,6 +71,11 @@ namespace Snake3D
         private float scentTimer;
         private float startleTimer;
         private float tumbleTimer;
+        private float escapeImmunityTimer;
+        private float swallowTimer;
+        private Vector3 swallowTargetPos;
+        private float downedTimer;
+        private Color originalHaloColor;
         private Vector3 tumbleVelocity;
         private float bankAngle;
         private bool wasAlerted;
@@ -121,6 +131,7 @@ namespace Snake3D
                 spec.isGolden ? 0.82f : 0.02f);
 
             darkMat = VisualFactory.CreateMaterial(new Color(0.08f, 0.07f, 0.06f), 0f, 0.6f, 0.1f);
+            originalHaloColor = spec.blipColor;
             haloMat = VisualFactory.CreateMaterial(spec.blipColor, spec.isGolden ? 2.2f : 1.0f, 0.4f);
 
             var custom = customPrefab != null
@@ -310,6 +321,18 @@ namespace Snake3D
             rippleTimer = 0f;
             startleTimer = 0f;
             tumbleTimer = 0f;
+            escapeImmunityTimer = 0f;
+            swallowTimer = 0f;
+            downedTimer = 0f;
+            IsGrappled = false;
+            IsSwallowing = false;
+            IsDowned = false;
+            if (haloMat != null)
+            {
+                if (haloMat.HasProperty("_BaseColor")) haloMat.SetColor("_BaseColor", originalHaloColor);
+                if (haloMat.HasProperty("_Color")) haloMat.SetColor("_Color", originalHaloColor);
+                if (haloMat.HasProperty("_EmissionColor")) haloMat.SetColor("_EmissionColor", originalHaloColor * (Spec.isGolden ? 2.2f : 1.0f));
+            }
             bankAngle = 0f;
             Alertness = 0f;
             wasAlerted = false;
@@ -339,24 +362,117 @@ namespace Snake3D
         public void Deactivate()
         {
             Alive = false;
+            IsGrappled = false;
+            IsSwallowing = false;
+            IsDowned = false;
+            escapeImmunityTimer = 0f;
+            swallowTimer = 0f;
+            downedTimer = 0f;
             tumbleTimer = 0f;
             if (visualRoot != null)
             {
+                visualRoot.localPosition = Vector3.zero;
                 visualRoot.localRotation = Quaternion.identity;
                 visualRoot.localScale = Vector3.one;
             }
             gameObject.SetActive(false);
         }
 
-        /// <summary>Yırtıcı bir avı çaldığında kısa savrulma ile havuza döner.</summary>
-        public void BeginPredatorSteal(Vector3 impulseDir)
+        public void BeginGrapple()
         {
-            BeginCaptureTumble(impulseDir);
+            IsGrappled = true;
+            IsDowned = false;
+            state = Behavior.Flee;
+            if (halo != null) halo.gameObject.SetActive(false);
         }
 
-        /// <summary>Avı bir kare günceller. Ömür veya takla süresi dolduysa false döner.</summary>
-        public bool Tick(float dt, Vector3 snakePos, Vector3 snakeForward, Vector3 herdCentroid = default(Vector3), bool hasHerdCentroid = false)
+        public void ReleaseFromGrapple(Vector3 escapeDir)
         {
+            IsGrappled = false;
+            escapeImmunityTimer = 1.6f;
+            startleTimer = 0.28f;
+            escapeDir.y = 0f;
+            if (escapeDir.sqrMagnitude > 0.001f) moveDir = escapeDir.normalized;
+            if (visualRoot != null)
+            {
+                visualRoot.localPosition = Vector3.zero;
+                visualRoot.localRotation = Quaternion.identity;
+                visualRoot.localScale = Vector3.one;
+            }
+            if (halo != null) halo.gameObject.SetActive(true);
+        }
+
+        public void BeginSwallow(Vector3 mouthPos)
+        {
+            Alive = false;
+            IsGrappled = false;
+            IsDowned = false;
+            IsSwallowing = true;
+            swallowTimer = 0.36f;
+            swallowTargetPos = mouthPos;
+            if (halo != null) halo.gameObject.SetActive(false);
+            if (beacon != null) beacon.enabled = false;
+            if (externalAnimator != null && hasAnimHit) externalAnimator.SetTrigger("Hit");
+        }
+
+        /// <summary>Kurt veya puma tarafından devrilen av: leş/fırsat ganimeti olarak yerde kalır.</summary>
+        public void BeginDownedCarcass(float duration = 12f)
+        {
+            IsDowned = true;
+            IsGrappled = false;
+            downedTimer = duration;
+            if (visualRoot != null)
+            {
+                visualRoot.localPosition = new Vector3(0f, 0.14f * Spec.scale, 0f);
+                visualRoot.localRotation = Quaternion.Euler(0f, 0f, 82f);
+            }
+            if (halo != null) halo.gameObject.SetActive(true);
+            if (haloMat != null)
+            {
+                Color scav = new Color(1.0f, 0.72f, 0.18f);
+                if (haloMat.HasProperty("_BaseColor")) haloMat.SetColor("_BaseColor", scav);
+                if (haloMat.HasProperty("_Color")) haloMat.SetColor("_Color", scav);
+                if (haloMat.HasProperty("_EmissionColor"))
+                {
+                    haloMat.EnableKeyword("_EMISSION");
+                    haloMat.SetColor("_EmissionColor", scav * 1.9f);
+                }
+            }
+        }
+
+        /// <summary>Yırtıcı bir avı devirdiğinde leş olarak yerde bırakır (oyuncu çalabilir/toplayabilir).</summary>
+        public void BeginPredatorSteal(Vector3 impulseDir)
+        {
+            BeginDownedCarcass(12f);
+        }
+
+        /// <summary>Avı bir kare günceller. Ömür veya yutulma/takla süresi dolduysa false döner.</summary>
+        public bool Tick(
+            float dt,
+            Vector3 snakePos,
+            Vector3 snakeForward,
+            Vector3 herdCentroid = default(Vector3),
+            bool hasHerdCentroid = false,
+            Vector3 predatorThreatPos = default(Vector3),
+            bool hasPredatorThreat = false)
+        {
+            if (escapeImmunityTimer > 0f) escapeImmunityTimer = Mathf.Max(0f, escapeImmunityTimer - dt);
+
+            if (IsSwallowing)
+            {
+                swallowTimer -= dt;
+                float u = 1f - Mathf.Clamp01(swallowTimer / 0.36f);
+                transform.position = Vector3.Lerp(transform.position, swallowTargetPos, 1f - Mathf.Exp(-14f * dt));
+                visualRoot.localScale = Vector3.one * Mathf.Lerp(1f, 0.04f, u * u);
+                visualRoot.Rotate(240f * dt, 0f, 180f * dt);
+                if (swallowTimer <= 0f)
+                {
+                    Deactivate();
+                    return false;
+                }
+                return true;
+            }
+
             if (tumbleTimer > 0f)
             {
                 tumbleTimer -= dt;
@@ -375,6 +491,43 @@ namespace Snake3D
             if (!Alive) return false;
             clock += dt;
             age += dt;
+
+            if (IsDowned)
+            {
+                downedTimer -= dt;
+                if (halo != null)
+                {
+                    float pulse = 1f + Mathf.Sin(clock * 6.5f) * 0.24f;
+                    halo.localScale = new Vector3(Spec.scale * 1.95f * pulse, 0.012f, Spec.scale * 1.95f * pulse);
+                }
+                scentTimer -= dt;
+                if (scentTimer <= 0f && onScent != null)
+                {
+                    scentTimer = 0.55f;
+                    onScent(transform.position, true);
+                }
+                if (downedTimer <= 0f)
+                {
+                    Deactivate();
+                    return false;
+                }
+                return true;
+            }
+
+            if (IsGrappled)
+            {
+                // Boğma sırasında av yerinde çırpınır ve toz kaldırır.
+                float shake = Mathf.Sin(clock * 46f);
+                visualRoot.localPosition = new Vector3(shake * 0.08f, Mathf.Abs(Mathf.Sin(clock * 28f)) * 0.14f, Mathf.Cos(clock * 38f) * 0.06f);
+                visualRoot.localRotation = Quaternion.Euler(Mathf.Sin(clock * 34f) * 14f, shake * 12f, Mathf.Sin(clock * 26f) * 18f);
+                dustTimer -= dt;
+                if (dustTimer <= 0f && onDust != null)
+                {
+                    dustTimer = 0.18f;
+                    onDust(transform.position);
+                }
+                return true;
+            }
 
             if (lifetime > 0f && age >= lifetime)
             {
@@ -395,26 +548,42 @@ namespace Snake3D
             toSnake.y = 0f;
             float distToSnake = toSnake.magnitude;
 
+            Vector3 threatVec = toSnake;
+            float distToThreat = distToSnake;
+            bool threatIsPredator = false;
+            if (hasPredatorThreat)
+            {
+                Vector3 toPred = predatorThreatPos - transform.position;
+                toPred.y = 0f;
+                float distToPred = toPred.magnitude;
+                if (distToPred < distToThreat)
+                {
+                    distToThreat = distToPred;
+                    threatVec = toPred;
+                    threatIsPredator = true;
+                }
+            }
+
             Vector3 desiredDir = moveDir;
             float speed = Spec.baseSpeed;
             bool urgent = false;
 
-            if (distToSnake < Spec.detectRadius)
+            if (distToThreat < Spec.detectRadius)
             {
-                float prox = Mathf.Clamp01(1f - distToSnake / Mathf.Max(0.1f, Spec.detectRadius));
+                float prox = Mathf.Clamp01(1f - distToThreat / Mathf.Max(0.1f, Spec.detectRadius));
                 Alertness = Mathf.Clamp01(Alertness + (0.9f + prox * 1.6f) * dt);
                 if (!wasAlerted)
                 {
                     wasAlerted = true;
                     startleTimer = 0.24f;
-                    if (onAlert != null) onAlert();
+                    if (!threatIsPredator && onAlert != null) onAlert();
                     if (onLeafBurst != null && Archetype != PreyArchetype.RiverFrog) onLeafBurst(transform.position);
                     if (externalAnimator != null && hasAnimStartle) externalAnimator.SetTrigger("Startle");
                 }
                 urgent = true;
-                Vector3 away = distToSnake > 0.01f ? -toSnake / distToSnake : -snakeForward;
+                Vector3 away = distToThreat > 0.01f ? -threatVec / distToThreat : -snakeForward;
 
-                if (Spec.canCharge && distToSnake > 4.2f && distToSnake < 10.5f)
+                if (Spec.canCharge && !threatIsPredator && distToThreat > 4.2f && distToThreat < 10.5f)
                 {
                     stateTimer -= dt;
                     if (stateTimer <= 0f)
@@ -435,7 +604,7 @@ namespace Snake3D
                     if (state == Behavior.Charge)
                     {
                         // Kısa aldatıcı hamle: yılana açılı yaklaşır (yakalama fırsatı doğurur!)
-                        desiredDir = Vector3.Slerp(toSnake.normalized, away, 0.25f).normalized;
+                        desiredDir = Vector3.Slerp(threatVec.normalized, away, 0.25f).normalized;
                         speed = Spec.fleeSpeed * 1.05f;
                     }
                     else

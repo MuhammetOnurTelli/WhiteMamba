@@ -42,7 +42,7 @@ namespace Snake3D
     /// </summary>
     public class PredatorAI : MonoBehaviour
     {
-        public enum State { Patrol, Stalk, Telegraph, Pounce, Retreat }
+        public enum State { Patrol, Stalk, Telegraph, Pounce, Retreat, HuntPrey, FeedGuard, Yield }
 
         public PredatorArchetype Archetype { get; private set; }
         public PredatorSpec Spec { get; private set; }
@@ -72,6 +72,8 @@ namespace Snake3D
         private float dustTimer;
         private float bankAngle;
         private float stealCheckTimer;
+        private PreyAI huntedPrey;
+        private Vector3 yieldFromPos;
         private bool built;
 
         private Action<Vector3> onDust;
@@ -250,6 +252,8 @@ namespace Snake3D
             bankAngle = 0f;
             dustTimer = 0f;
             stealCheckTimer = 0.6f;
+            huntedPrey = null;
+            yieldFromPos = Vector3.zero;
             visualRoot.localPosition = Vector3.zero;
             visualRoot.localRotation = Quaternion.identity;
             PickPatrolTarget();
@@ -260,6 +264,7 @@ namespace Snake3D
         public void Deactivate()
         {
             Active = false;
+            huntedPrey = null;
             CurrentState = State.Patrol;
             gameObject.SetActive(false);
         }
@@ -267,6 +272,7 @@ namespace Snake3D
         public void StunAndRetreat(Vector3 awayFromSnake, float duration = 5.0f)
         {
             CurrentState = State.Retreat;
+            huntedPrey = null;
             stateTimer = duration;
             cooldownTimer = Spec.cooldownDuration + 1.5f;
             Vector3 d = awayFromSnake;
@@ -275,7 +281,13 @@ namespace Snake3D
             if (externalAnimator != null && hasAnimStunned) externalAnimator.SetTrigger("Stunned");
         }
 
-        public void Tick(float dt, Vector3 snakePos)
+        public void Tick(
+            float dt,
+            Vector3 snakePos,
+            float playerAggroMult = 1f,
+            PredatorAI nearbyBear = null,
+            PreySpawner preySpawner = null,
+            Action<string, Vector3> onEcoEvent = null)
         {
             if (!Active) return;
             clock += dt;
@@ -285,6 +297,24 @@ namespace Snake3D
             toSnake.y = 0f;
             float dist = toSnake.magnitude;
             Vector3 dirToSnake = dist > 0.01f ? toSnake / dist : moveDir;
+            float effectiveDetect = Spec.detectRadius * Mathf.Max(0.8f, playerAggroMult);
+
+            // Ekoloji kuralı: Kurt ve Puma asla Ayı'ya saldırmaz; mesafesini koruyarak geri çekilir (Yield).
+            if (Archetype != PredatorArchetype.Bear && nearbyBear != null && nearbyBear.Active && CurrentState != State.Yield)
+            {
+                float standoff = EcologyRules.GetBearStandoffRadius(Archetype);
+                Vector3 toBear = nearbyBear.Position - transform.position;
+                toBear.y = 0f;
+                if (standoff > 0f && toBear.sqrMagnitude < standoff * standoff)
+                {
+                    huntedPrey = null;
+                    yieldFromPos = nearbyBear.Position;
+                    CurrentState = State.Yield;
+                    stateTimer = 2.6f;
+                    if (onEcoEvent != null) onEcoEvent("AYI YIRTICILARI UZAKLAŞTIRDI", nearbyBear.Position);
+                    if (onGrowl != null) onGrowl();
+                }
+            }
 
             float speed = Spec.patrolSpeed;
             Vector3 desiredDir = moveDir;
@@ -300,7 +330,7 @@ namespace Snake3D
                     desiredDir = toAnchor.sqrMagnitude > 0.01f ? toAnchor.normalized : moveDir;
                     speed = Spec.patrolSpeed;
 
-                    if (cooldownTimer <= 0f && dist < Spec.detectRadius)
+                    if (cooldownTimer <= 0f && dist < effectiveDetect)
                     {
                         bool allowAggro = true;
                         if (Archetype == PredatorArchetype.Bear)
@@ -313,24 +343,90 @@ namespace Snake3D
                         {
                             CurrentState = State.Stalk;
                             stateTimer = 0f;
+                            break;
                         }
                     }
 
-                    // Kurtlar devriyedeyken küçük avları yakalayıp çalabilir.
-                    if (Archetype == PredatorArchetype.Wolf && onStealPrey != null)
+                    // Kurt ve Puma çevredeki küçük/orta avları aktif olarak avlar; Ayı küçük avları görmezden gelir.
+                    if (Archetype != PredatorArchetype.Bear && preySpawner != null && cooldownTimer <= 0f)
                     {
                         stealCheckTimer -= dt;
                         if (stealCheckTimer <= 0f)
                         {
-                            stealCheckTimer = 0.75f;
-                            if (onStealPrey(transform.position, 2.2f))
-                                cooldownTimer = Mathf.Max(cooldownTimer, 1.5f);
+                            stealCheckTimer = 0.85f;
+                            PreyAI candidate;
+                            if (preySpawner.TryFindPreyForPredator(Archetype, transform.position, 34f, out candidate)
+                                && dist > effectiveDetect * 0.7f)
+                            {
+                                huntedPrey = candidate;
+                                CurrentState = State.HuntPrey;
+                                stateTimer = 6.5f;
+                            }
                         }
                     }
                     break;
 
+                case State.HuntPrey:
+                    stateTimer -= dt;
+                    if (huntedPrey == null || !huntedPrey.CanBeHuntedByPredator || stateTimer <= 0f)
+                    {
+                        huntedPrey = null;
+                        CurrentState = State.Patrol;
+                        PickPatrolTarget();
+                        break;
+                    }
+                    Vector3 toPrey = huntedPrey.Position - transform.position;
+                    toPrey.y = 0f;
+                    float preyDist = toPrey.magnitude;
+                    desiredDir = preyDist > 0.01f ? toPrey / preyDist : moveDir;
+                    speed = Archetype == PredatorArchetype.Cougar ? Spec.pounceSpeed * 0.88f : Spec.stalkSpeed * 1.18f;
+
+                    if (preyDist <= 2.0f)
+                    {
+                        Vector3 killPos = huntedPrey.Position;
+                        string preyLabel = huntedPrey.Spec.label;
+                        huntedPrey.BeginDownedCarcass(12f);
+                        huntedPrey = null;
+                        if (onGrowl != null) onGrowl();
+                        if (onEcoEvent != null)
+                            onEcoEvent(Spec.label.ToUpper() + " " + preyLabel.ToUpper() + " AVLADI — LEŞ FIRSATI!", killPos);
+                        CurrentState = State.FeedGuard;
+                        stateTimer = 2.5f;
+                        cooldownTimer = 3.5f;
+                    }
+                    break;
+
+                case State.FeedGuard:
+                    stateTimer -= dt;
+                    desiredDir = dist > 0.01f ? dirToSnake : moveDir;
+                    speed = 0.6f;
+                    if (dist < 12f)
+                    {
+                        CurrentState = State.Stalk;
+                        stateTimer = 0f;
+                    }
+                    else if (stateTimer <= 0f)
+                    {
+                        CurrentState = State.Patrol;
+                        PickPatrolTarget();
+                    }
+                    break;
+
+                case State.Yield:
+                    stateTimer -= dt;
+                    Vector3 awayBear = transform.position - yieldFromPos;
+                    awayBear.y = 0f;
+                    desiredDir = awayBear.sqrMagnitude > 0.01f ? awayBear.normalized : -moveDir;
+                    speed = Spec.stalkSpeed * 1.05f;
+                    if (stateTimer <= 0f)
+                    {
+                        CurrentState = State.Patrol;
+                        PickPatrolTarget();
+                    }
+                    break;
+
                 case State.Stalk:
-                    if (dist > Spec.detectRadius * 1.45f)
+                    if (dist > effectiveDetect * 1.45f)
                     {
                         CurrentState = State.Patrol;
                         break;
@@ -460,8 +556,8 @@ namespace Snake3D
 
         private void Animate(float dt, float speed)
         {
-            float strideFreq = CurrentState == State.Pounce ? 14f : (CurrentState == State.Stalk ? 6.5f : 5.2f);
-            float swing = CurrentState == State.Pounce ? 38f : (speed < 1f ? 6f : 20f);
+            float strideFreq = (CurrentState == State.Pounce || CurrentState == State.HuntPrey) ? 14f : (CurrentState == State.Stalk ? 6.5f : 5.2f);
+            float swing = (CurrentState == State.Pounce || CurrentState == State.HuntPrey) ? 38f : (speed < 1f ? 6f : 20f);
 
             if (legs != null)
             {
@@ -498,10 +594,20 @@ namespace Snake3D
             {
                 bodyY = -0.18f;
             }
-            else if (CurrentState == State.Pounce)
+            else if (CurrentState == State.FeedGuard)
             {
-                bodyY = Mathf.Abs(Mathf.Sin(clock * 12f)) * 0.28f;
-                bodyPitch = -8f;
+                bodyY = -0.14f;
+                bodyPitch = 16f;
+            }
+            else if (CurrentState == State.Yield)
+            {
+                bodyY = -0.06f;
+                bodyPitch = 6f;
+            }
+            else if (CurrentState == State.Pounce || CurrentState == State.HuntPrey)
+            {
+                bodyY = Mathf.Abs(Mathf.Sin(clock * 12f)) * 0.24f;
+                bodyPitch = -6f;
             }
             else
             {
@@ -525,7 +631,7 @@ namespace Snake3D
                 }
             }
 
-            if (onDust != null && (CurrentState == State.Pounce || CurrentState == State.Retreat) && speed > 6f)
+            if (onDust != null && (CurrentState == State.Pounce || CurrentState == State.HuntPrey || CurrentState == State.Retreat || CurrentState == State.Yield) && speed > 5.5f)
             {
                 dustTimer -= dt;
                 if (dustTimer <= 0f)

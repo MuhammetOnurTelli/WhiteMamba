@@ -15,9 +15,9 @@ namespace Snake3D
         public bool Muted { get; private set; }
 
         private AudioSource sfx, hum, ambient;
-        private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, growlClip, playerHitClip, thud, humClip, windClip;
+        private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, growlClip, playerHitClip, coilClip, swallowClip, thud, humClip, windClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
-        private float lastTurn, swooshCooldown, alertCooldown, growlCooldown;
+        private float lastTurn, swooshCooldown, alertCooldown, growlCooldown, coilCooldown;
 
         public void Init()
         {
@@ -109,6 +109,26 @@ namespace Snake3D
                 float impact = Mathf.Sin(2f * Mathf.PI * (145f * t - 190f * t * t)) * Mathf.Exp(-t * 9f) * 0.85f;
                 float crunch = phLp * Mathf.Exp(-t * 14f) * 0.60f;
                 return Mathf.Clamp(impact + crunch, -1f, 1f);
+            });
+
+            // Boğma sıkma darbesi (alçak kaslı basınç sesi)
+            float cLp = 0f;
+            coilClip = LoadOrMake("Audio/coil", "CoilSqueeze", 0.34f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                cLp += (w - cLp) * 0.09f;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.34f) * Mathf.PI);
+                float sub = Tone(Mathf.Lerp(62f, 44f, t / 0.34f), t) * 0.42f;
+                return Mathf.Clamp((sub + cLp * 0.55f) * env, -1f, 1f);
+            });
+
+            // Yutma sesi (derin ıslak yudum)
+            swallowClip = LoadOrMake("Audio/swallow", "Swallow", 0.38f, t =>
+            {
+                float env = Mathf.Clamp01(t / 0.04f) * Mathf.Exp(-t * 6.5f);
+                float gulp = Tone(Mathf.Lerp(210f, 78f, Mathf.Pow(t / 0.38f, 0.7f)), t) * 0.55f;
+                float second = t > 0.14f ? Tone(Mathf.Lerp(150f, 68f, (t - 0.14f) / 0.24f), t) * Mathf.Exp(-(t - 0.14f) * 11f) * 0.38f : 0f;
+                return Mathf.Clamp(gulp * env + second, -1f, 1f);
             });
 
             // Çarpışma / Açlık tükenmesi
@@ -205,6 +225,19 @@ namespace Snake3D
             sfx.pitch = Random.Range(0.92f, 1.05f);
             sfx.PlayOneShot(playerHitClip, 0.95f);
         }
+        public void CoilSqueeze()
+        {
+            if (sfx == null || coilClip == null || coilCooldown > 0f) return;
+            coilCooldown = 0.42f;
+            sfx.pitch = Random.Range(0.90f, 1.06f);
+            sfx.PlayOneShot(coilClip, 0.65f);
+        }
+        public void Swallow()
+        {
+            if (sfx == null || swallowClip == null) return;
+            sfx.pitch = Random.Range(0.94f, 1.06f);
+            sfx.PlayOneShot(swallowClip, 0.88f);
+        }
         public void GameOver() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 
         public void ToggleMute()
@@ -227,6 +260,7 @@ namespace Snake3D
             if (sfx == null || hum == null) return;
             if (alertCooldown > 0f) alertCooldown -= dt;
             if (growlCooldown > 0f) growlCooldown -= dt;
+            if (coilCooldown > 0f) coilCooldown -= dt;
             hum.volume = Mathf.MoveTowards(hum.volume, boosting ? 0.30f : 0f, dt * 2.2f);
             swooshCooldown -= dt;
             if (turn != 0f && turn != lastTurn && swooshCooldown <= 0f)
