@@ -234,10 +234,13 @@ namespace Snake3D
         public void Activate(ArenaBuilder arenaRef, Vector3 spawnPos, float maxLifetime = 0f)
         {
             arena = arenaRef;
-            transform.position = new Vector3(spawnPos.x, 0f, spawnPos.z);
+            float gy = arena != null ? arena.GetHeightAt(spawnPos.x, spawnPos.z) : 0f;
+            Vector3 gn = arena != null ? arena.GetNormalAt(spawnPos.x, spawnPos.z) : Vector3.up;
+            transform.position = new Vector3(spawnPos.x, gy, spawnPos.z);
             float yaw = UnityEngine.Random.Range(0f, 360f);
             moveDir = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-            transform.rotation = Quaternion.LookRotation(moveDir, Vector3.up);
+            Vector3 slopeFwd = Vector3.ProjectOnPlane(moveDir, gn);
+            transform.rotation = Quaternion.LookRotation(slopeFwd.sqrMagnitude > 0.0001f ? slopeFwd.normalized : moveDir, gn);
             state = Behavior.Graze;
             stateTimer = UnityEngine.Random.Range(1.5f, 4.0f);
             clock = UnityEngine.Random.Range(0f, 6f);
@@ -352,11 +355,18 @@ namespace Snake3D
                 speed = Spec.baseSpeed * 0.52f;
             }
 
-            // Engel ve sınır kaçınma (uzamsal ızgara ile O(1))
-            Vector3 avoid = arena.GetAvoidanceVector(transform.position, 2.8f);
-            float rim = arena.HalfSize - 4.2f;
-            if (Mathf.Abs(transform.position.x) > rim) avoid.x -= Mathf.Sign(transform.position.x) * 1.4f;
-            if (Mathf.Abs(transform.position.z) > rim) avoid.z -= Mathf.Sign(transform.position.z) * 1.4f;
+            // Engel, sınır ve dik yamaç kaçınma (uzamsal ızgara ile O(1))
+            Vector3 avoid = arena.GetAvoidanceVector(transform.position, 3.2f);
+            float rim = arena.HalfSize - 11f;
+            if (Mathf.Abs(transform.position.x) > rim) avoid.x -= Mathf.Sign(transform.position.x) * 1.6f;
+            if (Mathf.Abs(transform.position.z) > rim) avoid.z -= Mathf.Sign(transform.position.z) * 1.6f;
+
+            Vector3 currentNormal = arena.GetNormalAt(transform.position.x, transform.position.z);
+            if (currentNormal.y < 0.78f)
+            {
+                avoid.x += currentNormal.x * 1.8f;
+                avoid.z += currentNormal.z * 1.8f;
+            }
 
             desiredDir = (desiredDir + avoid * 1.65f);
             desiredDir.y = 0f;
@@ -366,8 +376,8 @@ namespace Snake3D
             moveDir = Vector3.Slerp(moveDir, desiredDir, 1f - Mathf.Exp(-Spec.turnRate * dt)).normalized;
 
             Vector3 nextPos = transform.position + moveDir * (speed * dt);
-            nextPos.x = Mathf.Clamp(nextPos.x, -arena.HalfSize + 1.8f, arena.HalfSize - 1.8f);
-            nextPos.z = Mathf.Clamp(nextPos.z, -arena.HalfSize + 1.8f, arena.HalfSize - 1.8f);
+            nextPos.x = Mathf.Clamp(nextPos.x, -arena.HalfSize + 4.5f, arena.HalfSize - 4.5f);
+            nextPos.z = Mathf.Clamp(nextPos.z, -arena.HalfSize + 4.5f, arena.HalfSize - 4.5f);
 
             if (!arena.IsBlocked(nextPos, Spec.scale * 0.55f))
             {
@@ -375,7 +385,6 @@ namespace Snake3D
             }
             else
             {
-                // Engele çarpınca yana sıyır
                 Vector3 slide = new Vector3(-moveDir.z, 0f, moveDir.x) * zigSign;
                 Vector3 altPos = transform.position + slide * (speed * dt);
                 if (!arena.IsBlocked(altPos, Spec.scale * 0.5f))
@@ -383,8 +392,16 @@ namespace Snake3D
                 moveDir = Vector3.Slerp(moveDir, slide, 0.5f).normalized;
             }
 
+            float groundY = arena.GetHeightAt(transform.position.x, transform.position.z);
+            Vector3 groundNormal = arena.GetNormalAt(transform.position.x, transform.position.z);
+            transform.position = new Vector3(transform.position.x, groundY, transform.position.z);
+
             if (moveDir.sqrMagnitude > 0.001f)
-                transform.rotation = Quaternion.LookRotation(moveDir, Vector3.up);
+            {
+                Vector3 slopeFwd = Vector3.ProjectOnPlane(moveDir, groundNormal);
+                Quaternion targetRot = Quaternion.LookRotation(slopeFwd.sqrMagnitude > 0.0001f ? slopeFwd.normalized : moveDir, groundNormal);
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-10f * dt));
+            }
 
             Animate(dt, speed, urgent);
             return true;

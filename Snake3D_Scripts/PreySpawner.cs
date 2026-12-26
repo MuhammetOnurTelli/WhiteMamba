@@ -24,8 +24,11 @@ namespace Snake3D
             public Color color;
         }
 
-        public int activeTarget = 16;
-        public float goldenLifetime = 18f;
+        public int activeTarget = 24;
+        public float spawnMinRadius = 18f;
+        public float spawnMaxRadius = 115f;
+        public float recycleRadius = 148f;
+        public float goldenLifetime = 26f;
         public Vector2 goldenDelay = new Vector2(18f, 30f);
 
         public IReadOnlyList<PreyAI> ActivePrey { get { return activeList; } }
@@ -142,9 +145,9 @@ namespace Snake3D
             snake = snakeRef;
             dustCallback = onDust;
 
-            Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 10, rabbitPrefab);
-            Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 8, deerPrefab);
-            Preallocate(boarPool, PreyArchetype.Boar, BoarSpec, 6, boarPrefab);
+            Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 14, rabbitPrefab);
+            Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
+            Preallocate(boarPool, PreyArchetype.Boar, BoarSpec, 9, boarPrefab);
 
             goldenInstance = NewUnit("GoldenStag", PreyArchetype.GoldenStag, GoldenStagSpec, goldenStagPrefab);
             goldenInstance.Deactivate();
@@ -201,6 +204,14 @@ namespace Snake3D
                 PreyAI prey = activeList[i];
                 if (!prey.Alive)
                 {
+                    activeList.RemoveAt(i);
+                    continue;
+                }
+
+                // 1000x1000m dünyada uzaklaşan avları havuza geri al (oyuncu çevresinde canlı ekosistem).
+                if (!prey.Spec.isGolden && (prey.Position - headPos).sqrMagnitude > recycleRadius * recycleRadius)
+                {
+                    prey.Deactivate();
                     activeList.RemoveAt(i);
                     continue;
                 }
@@ -272,10 +283,58 @@ namespace Snake3D
 
         private void SpawnRandom(bool closeToSnake)
         {
+            bool nearHerd = HasNearbyHerdHotspot(snake.Head.position, 120f);
             float roll = UnityEngine.Random.value;
-            if (roll < 0.44f) TrySpawnFrom(rabbitPool, closeToSnake);
-            else if (roll < 0.78f) TrySpawnFrom(deerPool, closeToSnake);
-            else TrySpawnFrom(boarPool, closeToSnake);
+            if (nearHerd)
+            {
+                // Sürü bölgesine yaklaşınca daha değerli geyik & yaban domuzu kümeleri doğar.
+                if (roll < 0.25f) TrySpawnFrom(rabbitPool, closeToSnake);
+                else if (roll < 0.68f) TrySpawnFrom(deerPool, closeToSnake);
+                else TrySpawnFrom(boarPool, closeToSnake);
+            }
+            else
+            {
+                if (roll < 0.44f) TrySpawnFrom(rabbitPool, closeToSnake);
+                else if (roll < 0.78f) TrySpawnFrom(deerPool, closeToSnake);
+                else TrySpawnFrom(boarPool, closeToSnake);
+            }
+        }
+
+        private bool HasNearbyHerdHotspot(Vector3 head, float radius)
+        {
+            Vector3 dummy;
+            return TryGetNearbyHerd(head, radius, out dummy);
+        }
+
+        private bool TryGetNearbyHerd(Vector3 head, float radius, out Vector3 herdPos)
+        {
+            var herds = arena != null ? arena.HerdHotspots : null;
+            if (herds != null)
+            {
+                float rSq = radius * radius;
+                float bestSq = rSq;
+                bool found = false;
+                Vector3 best = Vector3.zero;
+                for (int i = 0; i < herds.Length; i++)
+                {
+                    float dx = herds[i].x - head.x;
+                    float dz = herds[i].z - head.z;
+                    float sq = dx * dx + dz * dz;
+                    if (sq < bestSq)
+                    {
+                        bestSq = sq;
+                        best = herds[i];
+                        found = true;
+                    }
+                }
+                if (found)
+                {
+                    herdPos = best;
+                    return true;
+                }
+            }
+            herdPos = Vector3.zero;
+            return false;
         }
 
         private void TrySpawnFrom(List<PreyAI> pool, bool closeToSnake)
@@ -297,35 +356,47 @@ namespace Snake3D
 
         private bool TryFindSpawnPos(bool closeToSnake, out Vector3 result)
         {
-            float limit = arena.HalfSize - 6.5f;
+            float limit = arena.HalfSize - 24f;
             Vector3 head = snake.Head.position;
 
-            for (int attempt = 0; attempt < 40; attempt++)
+            Vector3 nearbyHerd = Vector3.zero;
+            bool hasNearbyHerd = !closeToSnake && TryGetNearbyHerd(head, 120f, out nearbyHerd);
+
+            for (int attempt = 0; attempt < 45; attempt++)
             {
                 Vector3 candidate;
                 if (closeToSnake)
                 {
                     float ang = UnityEngine.Random.Range(-0.9f, 0.9f);
-                    float dist = UnityEngine.Random.Range(10f, 20f);
+                    float dist = UnityEngine.Random.Range(14f, 28f);
                     Vector3 dir = Quaternion.Euler(0f, ang * Mathf.Rad2Deg, 0f) * snake.Forward;
                     candidate = head + dir * dist;
-                    candidate.x = Mathf.Clamp(candidate.x, -limit, limit);
-                    candidate.z = Mathf.Clamp(candidate.z, -limit, limit);
+                }
+                else if (hasNearbyHerd && UnityEngine.Random.value < 0.60f)
+                {
+                    float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float dist = UnityEngine.Random.Range(8f, 34f);
+                    candidate = new Vector3(nearbyHerd.x + Mathf.Cos(ang) * dist, 0f, nearbyHerd.z + Mathf.Sin(ang) * dist);
                 }
                 else
                 {
-                    candidate = new Vector3(
-                        UnityEngine.Random.Range(-limit, limit),
-                        0f,
-                        UnityEngine.Random.Range(-limit, limit));
+                    // Avları oyuncunun çevresinde (spawnMinRadius..spawnMaxRadius) akışkan olarak üret.
+                    float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float dist = UnityEngine.Random.Range(spawnMinRadius, spawnMaxRadius);
+                    candidate = new Vector3(head.x + Mathf.Cos(ang) * dist, 0f, head.z + Mathf.Sin(ang) * dist);
                 }
 
-                if (arena.IsBlocked(candidate, 1.5f)) continue;
-                if (WorldZones.IsInRiver(candidate, arena.HalfSize)) continue;
-                if (!closeToSnake && (candidate - head).sqrMagnitude < 14f * 14f) continue;
-                if (snake.IsNear(new Vector3(candidate.x, 0.46f, candidate.z), 2.5f)) continue;
+                candidate.x = Mathf.Clamp(candidate.x, -limit, limit);
+                candidate.z = Mathf.Clamp(candidate.z, -limit, limit);
 
-                result = candidate;
+                float gy = arena.GetHeightAt(candidate.x, candidate.z);
+                if (gy < arena.WaterLevel + 0.35f) continue;
+                if (arena.GetNormalAt(candidate.x, candidate.z).y < 0.74f) continue;
+                if (arena.IsBlocked(candidate, 2.0f)) continue;
+                if (!closeToSnake && (candidate - head).sqrMagnitude < spawnMinRadius * spawnMinRadius) continue;
+                if (snake.IsNear(new Vector3(candidate.x, gy + 0.46f, candidate.z), 3.0f)) continue;
+
+                result = new Vector3(candidate.x, gy, candidate.z);
                 return true;
             }
 

@@ -81,7 +81,8 @@ namespace Snake3D
             float bodyLength,
             float baseRadius,
             float clock,
-            float[] eatWaves)
+            float[] eatWaves,
+            ArenaBuilder arena)
         {
             if (mesh == null || path == null || path.Length == 0) return;
 
@@ -95,7 +96,7 @@ namespace Snake3D
             int read = 0;
             float walked = 0f;
 
-            // 1. Halka merkezlerini sabit yay uzunluğu ile örnekle
+            // 1. Halka merkezlerini sabit yay uzunluğu ile örnekle ve arazi yüksekliğine oturt
             for (int i = 0; i < ringCount; i++)
             {
                 float t = (float)i / (ringCount - 1);
@@ -126,16 +127,18 @@ namespace Snake3D
                     }
                 }
 
-                // Hafif dikey yerçekimi oturtması + canlı sürüngen sürünme dalgası
+                // Her gövde halkası GetHeightAt ile arazi eğimine tam oturur; derin göl/nehirde su yüzeyinde yüzer.
                 float slitherLift = Mathf.Sin(clock * 6f - arcBuffer[i] * 2.1f) * 0.015f;
                 float radius = ComputeRadius(t, arcBuffer[i], baseRadius, clock, eatWaves);
-                pos.y = Mathf.Max(radius * 0.64f, headPos.y * 0.85f) + slitherLift;
+                float groundY = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
+                float surfY = arena != null ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
+                pos.y = surfY + radius * 0.66f + slitherLift;
 
                 spineBuffer[i] = pos;
                 radiusBuffer[i] = radius;
             }
 
-            // 2. Paralel-taşınmış çerçeve ile dönme/bükülme olmadan köşe noktalarını doldur
+            // 2. Arazi normaliyle hizalanmış paralel çerçeve ile köşe noktalarını doldur
             Vector3 prevForward = headForward.normalized;
             int vIdx = 0;
             for (int i = 0; i < ringCount; i++)
@@ -150,7 +153,11 @@ namespace Snake3D
                     fwd = (spineBuffer[i - 1] - spineBuffer[i + 1]).sqrMagnitude > 0.00001f ? (spineBuffer[i - 1] - spineBuffer[i + 1]).normalized : prevForward;
 
                 prevForward = fwd;
-                Vector3 right = Vector3.Cross(Vector3.up, fwd);
+                bool inWater = arena != null && arena.GetHeightAt(center.x, center.z) < arena.WaterLevel;
+                Vector3 surfaceUp = inWater
+                    ? Vector3.up
+                    : (arena != null ? arena.GetNormalAt(center.x, center.z) : Vector3.up);
+                Vector3 right = Vector3.Cross(surfaceUp, fwd);
                 if (right.sqrMagnitude < 0.0001f) right = Vector3.right;
                 else right.Normalize();
                 Vector3 up = Vector3.Cross(fwd, right).normalized;

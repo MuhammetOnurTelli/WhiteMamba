@@ -81,8 +81,19 @@ namespace Snake3D.Editor
                     mat.EnableKeyword("_METALLICSPECGLOSSMAP");
                     mat.EnableKeyword("_OCCLUSIONMAP");
                     mat.EnableKeyword("_EMISSION");
+                    mat.EnableKeyword("_DETAIL_MULX2");
                     if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
                     AssetDatabase.CreateAsset(mat, snakeMatPath);
+                    changed = true;
+                }
+            }
+            else
+            {
+                var existingMat = AssetDatabase.LoadAssetAtPath<Material>(snakeMatPath);
+                if (existingMat != null && !existingMat.IsKeywordEnabled("_DETAIL_MULX2"))
+                {
+                    existingMat.EnableKeyword("_DETAIL_MULX2");
+                    EditorUtility.SetDirty(existingMat);
                     changed = true;
                 }
             }

@@ -11,17 +11,23 @@ namespace Snake3D
         {
             Shader shader = null;
             if (GraphicsSettings.currentRenderPipeline != null)
+            {
                 shader = Shader.Find("Universal Render Pipeline/Lit");
+                if (shader == null) shader = Shader.Find("Universal Render Pipeline/Simple Lit");
+            }
             if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
             return shader;
         }
 
         public static Material CreateMaterial(Color color, float emission = 0f, float smoothness = 0.35f, float metallic = 0f)
         {
             var template = Resources.Load<Material>("SnakeBase");
-            var mat = template != null ? new Material(template) : new Material(FindLitShader());
+            var shader = FindLitShader();
+            var mat = template != null ? new Material(template) : (shader != null ? new Material(shader) : new Material(Shader.Find("Hidden/InternalErrorShader")));
+            mat.enableInstancing = true;
             ApplyColorAndSurface(mat, color, smoothness, metallic);
-            if (emission > 0f)
+            if (emission > 0f && mat.HasProperty("_EmissionColor"))
             {
                 mat.EnableKeyword("_EMISSION");
                 mat.SetColor("_EmissionColor", color * emission);
@@ -49,7 +55,9 @@ namespace Snake3D
             float occlusionStrength = 0.85f)
         {
             var template = Resources.Load<Material>("SnakeBase");
-            var mat = template != null ? new Material(template) : new Material(FindLitShader());
+            var shader = FindLitShader();
+            var mat = template != null ? new Material(template) : (shader != null ? new Material(shader) : new Material(Shader.Find("Hidden/InternalErrorShader")));
+            mat.enableInstancing = true;
             ApplyColorAndSurface(mat, tint, smoothness, metallic);
 
             Vector2 uvScale = tiling ?? Vector2.one;
@@ -118,7 +126,9 @@ namespace Snake3D
 #if UNITY_6000_7_OR_NEWER
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeIndirectEmission;
 #else
+#pragma warning disable CS0618
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+#pragma warning restore CS0618
 #endif
             }
             else if (emissionIntensity > 0f && emissionTint.HasValue)

@@ -25,13 +25,15 @@ namespace Snake3D
         private readonly Transform[] motes = new Transform[MoteCount];
         private readonly Vector3[] moteOffset = new Vector3[MoteCount];
         private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, moteMat;
+        private ArenaBuilder arena;
         private int next;
         private float clock;
         private float trailTimer;
         private bool risingEmbers;
 
-        public void Init(float arenaHalfSize)
+        public void Init(ArenaBuilder arenaRef)
         {
+            arena = arenaRef;
             foodMat = VisualFactory.CreateMaterial(new Color(0.95f, 0.34f, 0.24f), 1.3f, 0.7f);
             goldMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.82f, 0.18f), 2.5f, 0.9f, 0.9f);
             boarMat = VisualFactory.CreateMaterial(new Color(1.0f, 0.56f, 0.24f), 1.6f, 0.6f);
@@ -110,7 +112,7 @@ namespace Snake3D
                 bit.maxLife = bit.life = Random.Range(0.28f, 0.48f);
                 bit.size = Random.Range(0.10f, 0.18f);
                 bit.r.sharedMaterial = dustMat;
-                bit.t.position = new Vector3(pos.x, 0.12f, pos.z);
+                bit.t.position = new Vector3(pos.x, (arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f) + 0.14f, pos.z);
                 bit.t.localScale = Vector3.one * bit.size;
                 bit.t.gameObject.SetActive(true);
             }
@@ -129,7 +131,7 @@ namespace Snake3D
                 bit.maxLife = bit.life = Random.Range(0.22f, 0.42f);
                 bit.size = Random.Range(0.09f, 0.19f);
                 bit.r.sharedMaterial = (n % 3 == 0) ? strikeMat : dustMat;
-                bit.t.position = new Vector3(pos.x, 0.25f, pos.z);
+                bit.t.position = new Vector3(pos.x, (arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f) + 0.28f, pos.z);
                 bit.t.localScale = Vector3.one * bit.size;
                 bit.t.gameObject.SetActive(true);
             }
@@ -147,7 +149,7 @@ namespace Snake3D
             bit.maxLife = bit.life = Random.Range(0.28f, 0.55f);
             bit.size = Random.Range(0.10f, 0.20f);
             bit.r.sharedMaterial = risingEmbers ? goldMat : dustMat;
-            bit.t.position = new Vector3(pos.x, 0.14f, pos.z);
+            bit.t.position = new Vector3(pos.x, (arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f) + 0.14f, pos.z);
             bit.t.localScale = Vector3.one * bit.size;
             bit.t.gameObject.SetActive(true);
         }
@@ -197,9 +199,10 @@ namespace Snake3D
                 }
                 bit.velocity += Vector3.down * (bit.gravity * dt);
                 bit.t.position += bit.velocity * dt;
-                if (bit.t.position.y < 0.05f && bit.velocity.y < 0f)
+                float groundFloor = (arena != null ? arena.GetHeightAt(bit.t.position.x, bit.t.position.z) : 0f) + 0.08f;
+                if (bit.t.position.y < groundFloor && bit.velocity.y < 0f)
                 {
-                    bit.t.position = new Vector3(bit.t.position.x, 0.05f, bit.t.position.z);
+                    bit.t.position = new Vector3(bit.t.position.x, groundFloor, bit.t.position.z);
                     bit.velocity.y *= -0.35f;
                     bit.velocity.x *= 0.7f;
                     bit.velocity.z *= 0.7f;
@@ -217,9 +220,10 @@ namespace Snake3D
                 float dz = Mathf.Repeat(o.z - focusPos.z + MoteBoxHalf, span) - MoteBoxHalf;
                 float wx = focusPos.x + dx + Mathf.Sin(p) * 1.1f;
                 float wz = focusPos.z + dz + Mathf.Cos(p * 0.7f) * 1.1f;
-                float wy = risingEmbers
+                float gy = arena != null ? arena.GetHeightAt(wx, wz) : 0f;
+                float wy = gy + (risingEmbers
                     ? Mathf.Repeat(o.y + clock * (0.9f + (i % 5) * 0.25f), 6.2f) + 0.3f
-                    : o.y + Mathf.Sin(p * 1.5f) * 0.55f;
+                    : o.y + Mathf.Sin(p * 1.5f) * 0.55f);
                 motes[i].position = new Vector3(wx, wy, wz);
             }
         }

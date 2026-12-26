@@ -12,8 +12,9 @@ namespace Snake3D
     /// </summary>
     public class GameManager : MonoBehaviour
     {
-        [Header("Geniş Av Haritası")]
-        public float arenaHalfSize = 60f;
+        [Header("1000x1000m Doğal Vahşi Doğa Haritası")]
+        public float arenaHalfSize = 500f;
+        public bool enforceMinimumWildernessSize = true;
         public bool obstacles = true;
 
         [Header("Skor")]
@@ -71,6 +72,8 @@ namespace Snake3D
         private void Awake()
         {
             HighScore = PlayerPrefs.GetInt(HighScoreKey, 0);
+            if (enforceMinimumWildernessSize && arenaHalfSize < 400f)
+                arenaHalfSize = 500f;
 
             Arena = NewChild<ArenaBuilder>("Arena");
             Arena.Build(arenaHalfSize, obstacles, rockModelPrefab);
@@ -82,7 +85,7 @@ namespace Snake3D
             Snake.Init(Arena, headModelPrefab);
 
             fx = NewChild<ParticleFX>("FX");
-            fx.Init(arenaHalfSize);
+            fx.Init(Arena);
 
             food = NewChild<FoodSpawner>("Wildlife");
             food.Init(Arena, Snake, fx.PreyDust, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
@@ -148,7 +151,7 @@ namespace Snake3D
             if (InputReader.MutePressed()) ToggleMute();
 
             bool playing = State == GameState.Playing;
-            sound.Tick(Time.unscaledDeltaTime, playing && Snake.Boosting, playing ? InputReader.Turn() : 0f);
+            if (sound != null) sound.Tick(Time.unscaledDeltaTime, playing && Snake.Boosting, playing ? InputReader.Turn() : 0f);
 
             if (LastCatchTimer > 0f) LastCatchTimer = Mathf.Max(0f, LastCatchTimer - Time.unscaledDeltaTime);
 
@@ -160,9 +163,10 @@ namespace Snake3D
             }
 
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
-            env.Tick(dt);
-            postFx.Tick(dt, playing && Snake.Boosting);
-            if (State != GameState.Paused) fx.Tick(dt, Snake.Head.position);
+            if (Arena != null && Snake != null && Snake.Head != null) Arena.Tick(Snake.Head.position);
+            if (env != null) env.Tick(dt);
+            if (postFx != null) postFx.Tick(dt, playing && Snake.Boosting);
+            if (State != GameState.Paused && fx != null && Snake != null && Snake.Head != null) fx.Tick(dt, Snake.Head.position);
 
             switch (State)
             {

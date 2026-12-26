@@ -27,8 +27,8 @@ namespace Snake3D
         public float strikeCaptureBonus = 0.48f;
 
         [Header("Açlık Döngüsü")]
-        public float hungerDrainPerSecond = 0.020f;
-        public float boostHungerMultiplier = 1.40f;
+        public float hungerDrainPerSecond = 0.015f;
+        public float boostHungerMultiplier = 1.35f;
 
         [Header("Gövde")]
         public float segmentSpacing = 0.55f;
@@ -48,6 +48,7 @@ namespace Snake3D
         public bool StrikeActive { get { return strikeTimer > 0f; } }
         public bool JustStruck { get; private set; }
         public bool Starved { get; private set; }
+        public bool InWater { get; private set; }
         public float StrikeCooldownProgress
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
@@ -139,13 +140,18 @@ namespace Snake3D
             targetMouthOpen = 0f;
             for (int i = 0; i < waves.Length; i++) waves[i] = -10f;
 
-            Vector3 start = new Vector3(0f, HeadHeight, -4f);
+            float startY = arena != null ? arena.GetHeightAt(0f, -4f) : 0f;
+            Vector3 start = new Vector3(0f, startY + HeadHeight, -4f);
             Head.position = start;
             Head.rotation = Quaternion.identity;
 
             newest = 0;
             for (int i = 0; i < path.Length; i++)
-                path[(path.Length - i) % path.Length] = start + Vector3.back * (i * SampleStep);
+            {
+                float pz = -4f - i * SampleStep;
+                float py = arena != null ? arena.GetHeightAt(0f, pz) : 0f;
+                path[(path.Length - i) % path.Length] = new Vector3(0f, py + HeadHeight, pz);
+            }
 
             spinePoints.Clear();
             spineRadii.Clear();
@@ -263,14 +269,29 @@ namespace Snake3D
                 SmoothedTurn = Mathf.Lerp(SmoothedTurn, turnInput, 1f - Mathf.Exp(-turnResponse * step));
                 heading += SmoothedTurn * turnSpeed * step;
                 Forward = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
-                Head.position += Forward * (speed * step);
+                Vector3 nextPos = Head.position + Forward * (speed * step);
+                // Alt adım içinde yüksekliği güncelle: göl/nehirde su yüzeyinde yüzer.
+                float rawGy = arena != null ? arena.GetHeightAt(nextPos.x, nextPos.z) : 0f;
+                float surfY = arena != null ? Mathf.Max(rawGy, arena.WaterLevel - 0.10f) : rawGy;
+                Head.position = new Vector3(nextPos.x, surfY + HeadHeight, nextPos.z);
                 RecordPath();
                 alive = !HitsSomething();
             }
 
-            float headLift = Mathf.Sin(clock * 6f) * 0.025f + (StrikeActive ? 0.10f : 0f);
-            Head.position = new Vector3(Head.position.x, HeadHeight + headLift, Head.position.z);
-            Head.rotation = Quaternion.LookRotation(Forward, Vector3.up) * Quaternion.Euler(StrikeActive ? -6f : 0f, 0f, -SmoothedTurn * 9f);
+            float headLift = Mathf.Sin(clock * 6f) * 0.025f + (StrikeActive ? 0.12f : 0f);
+            float groundY = arena != null ? arena.GetHeightAt(Head.position.x, Head.position.z) : 0f;
+            InWater = arena != null && groundY < arena.WaterLevel;
+            float effectiveY = InWater ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
+            Vector3 groundNormal = InWater
+                ? Vector3.up
+                : (arena != null ? arena.GetNormalAt(Head.position.x, Head.position.z) : Vector3.up);
+            Head.position = new Vector3(Head.position.x, effectiveY + HeadHeight + headLift, Head.position.z);
+
+            Vector3 slopeForward = Vector3.ProjectOnPlane(Forward, groundNormal);
+            if (slopeForward.sqrMagnitude < 0.0001f) slopeForward = Forward;
+            else slopeForward.Normalize();
+            Quaternion slopeRot = Quaternion.LookRotation(slopeForward, groundNormal) * Quaternion.Euler(StrikeActive ? -6f : 0f, 0f, -SmoothedTurn * 9f);
+            Head.rotation = Quaternion.Slerp(Head.rotation, slopeRot, 1f - Mathf.Exp(-14f * dt));
 
             UpdateBody(dt);
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
@@ -337,7 +358,8 @@ namespace Snake3D
                     displayLength,
                     bodyDiameter * 0.47f,
                     clock,
-                    waves);
+                    waves,
+                    arena);
             }
         }
 

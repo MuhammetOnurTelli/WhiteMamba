@@ -55,8 +55,8 @@ namespace Snake3D
                     sunColor = new Color(1.0f, 0.92f, 0.78f),
                     sunIntensity = 1.35f,
                     ambientColor = new Color(0.30f, 0.36f, 0.30f),
-                    fogColor = new Color(0.36f, 0.44f, 0.38f),
-                    fogDensity = 0.0046f,
+                    fogColor = new Color(0.45f, 0.52f, 0.44f),
+                    fogDensity = 0.0026f,
                     skyExposure = 1.05f,
                     fallbackTop = new Color(0.14f, 0.25f, 0.34f),
                     fallbackHorizon = new Color(0.45f, 0.52f, 0.44f)
@@ -78,8 +78,8 @@ namespace Snake3D
                     sunColor = new Color(1.0f, 0.86f, 0.66f),
                     sunIntensity = 1.65f,
                     ambientColor = new Color(0.46f, 0.38f, 0.28f),
-                    fogColor = new Color(0.76f, 0.62f, 0.44f),
-                    fogDensity = 0.0042f,
+                    fogColor = new Color(0.84f, 0.66f, 0.44f),
+                    fogDensity = 0.0024f,
                     skyExposure = 1.1f,
                     fallbackTop = new Color(0.24f, 0.44f, 0.72f),
                     fallbackHorizon = new Color(0.84f, 0.66f, 0.44f)
@@ -101,8 +101,8 @@ namespace Snake3D
                     sunColor = new Color(0.88f, 0.94f, 1.0f),
                     sunIntensity = 1.25f,
                     ambientColor = new Color(0.42f, 0.50f, 0.62f),
-                    fogColor = new Color(0.68f, 0.78f, 0.88f),
-                    fogDensity = 0.0052f,
+                    fogColor = new Color(0.74f, 0.84f, 0.94f),
+                    fogDensity = 0.0029f,
                     skyExposure = 1.0f,
                     fallbackTop = new Color(0.28f, 0.46f, 0.70f),
                     fallbackHorizon = new Color(0.74f, 0.84f, 0.94f)
@@ -124,8 +124,8 @@ namespace Snake3D
                     sunColor = new Color(1.0f, 0.55f, 0.32f),
                     sunIntensity = 1.35f,
                     ambientColor = new Color(0.32f, 0.15f, 0.12f),
-                    fogColor = new Color(0.28f, 0.10f, 0.07f),
-                    fogDensity = 0.0068f,
+                    fogColor = new Color(0.42f, 0.18f, 0.10f),
+                    fogDensity = 0.0036f,
                     skyExposure = 0.85f,
                     fallbackTop = new Color(0.14f, 0.06f, 0.09f),
                     fallbackHorizon = new Color(0.62f, 0.22f, 0.10f)
@@ -184,7 +184,10 @@ namespace Snake3D
             {
                 if (!h.t.gameObject.activeSelf) continue;
                 h.age += dt;
-                h.t.position = h.center + h.axis * (Mathf.Sin(h.age * 1.05f) * 7f);
+                Vector3 hp = h.center + h.axis * (Mathf.Sin(h.age * 1.05f) * 9f);
+                float gy = arena != null ? arena.GetHeightAt(hp.x, hp.z) : 0f;
+                Vector3 gn = arena != null ? arena.GetNormalAt(hp.x, hp.z) : Vector3.up;
+                h.t.position = new Vector3(hp.x, gy + 0.85f, hp.z);
                 Transform visual = h.t.GetChild(0);
                 visual.Rotate(38f * dt, 85f * dt, 18f * dt);
 
@@ -197,8 +200,10 @@ namespace Snake3D
                     if (h.warnRing != null)
                     {
                         h.warnRing.gameObject.SetActive(true);
+                        h.warnRing.localPosition = new Vector3(0f, -0.78f, 0f);
+                        h.warnRing.rotation = Quaternion.FromToRotation(Vector3.up, gn);
                         float rs = Mathf.Lerp(0.8f, 1.45f, blink);
-                        h.warnRing.localScale = new Vector3(rs, 0.015f, rs);
+                        h.warnRing.localScale = new Vector3(rs, 0.02f, rs);
                     }
                 }
                 else
@@ -252,11 +257,13 @@ namespace Snake3D
             }
 
             var h = hazards[index];
-            float range = arena.HalfSize - 10f;
+            float range = arena.HalfSize - 16f;
             for (int i = 0; i < 24; i++)
             {
-                Vector3 candidate = new Vector3(Random.Range(-range, range), 0.7f, Random.Range(-range, range));
-                if (!arena.IsBlocked(candidate, 1.6f) && (candidate - head).sqrMagnitude > 225f)
+                float cx = Random.Range(-range, range);
+                float cz = Random.Range(-range, range);
+                Vector3 candidate = new Vector3(cx, arena.GetHeightAt(cx, cz) + 0.85f, cz);
+                if (!arena.IsBlocked(candidate, 1.8f) && (candidate - head).sqrMagnitude > 400f)
                 {
                     h.center = candidate;
                     break;

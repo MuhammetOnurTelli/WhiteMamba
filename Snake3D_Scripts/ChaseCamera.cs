@@ -30,7 +30,7 @@ namespace Snake3D
             cam = GetComponent<Camera>();
             cam.orthographic = false;
             cam.nearClipPlane = 0.15f;
-            cam.farClipPlane = 380f;
+            cam.farClipPlane = 600f;
             cam.clearFlags = CameraClearFlags.Skybox;
             fov = fieldOfView;
         }
@@ -66,16 +66,31 @@ namespace Snake3D
             Vector3 head = snake.Head.position;
             if (topDown)
             {
-                // Geniş haritada okunaklı keşif açısı (yılanı akıcı biçimde tepeden izler)
+                // Geniş engebeli haritada tepeleri aşan okunaklı keşif açısı
                 float fit = Mathf.Max(1f, 1.15f / Mathf.Max(0.35f, cam.aspect));
-                look = new Vector3(head.x, 0f, head.z) + snake.Forward * 4.5f;
-                pos = look + new Vector3(0f, 34f, -18f) * fit;
+                look = head + snake.Forward * 5.0f;
+                pos = look + new Vector3(0f, 42f, -22f) * fit;
             }
             else
             {
                 pos = head - snake.Forward * distance + Vector3.up * height;
-                look = head + snake.Forward * 3.8f + Vector3.up * 0.3f;
+                look = head + snake.Forward * 3.8f + Vector3.up * 0.35f;
             }
+
+            // Kamera hedefi asla tepelerin altına girmesin (ara noktalar dahil).
+            pos.y = ClampAboveTerrain(pos, snake.Head.position, 2.3f);
+        }
+
+        private float ClampAboveTerrain(Vector3 camPos, Vector3 headPos, float clearance)
+        {
+            if (arena == null) return camPos.y;
+            float gCam = arena.GetHeightAt(camPos.x, camPos.z) + clearance;
+            Vector3 p1 = Vector3.Lerp(camPos, headPos, 0.33f);
+            Vector3 p2 = Vector3.Lerp(camPos, headPos, 0.66f);
+            float g1 = arena.GetHeightAt(p1.x, p1.z) + (clearance * 0.85f);
+            float g2 = arena.GetHeightAt(p2.x, p2.z) + (clearance * 0.65f);
+            float minY = Mathf.Max(gCam, Mathf.Max(g1, g2));
+            return camPos.y < minY ? minY : camPos.y;
         }
 
         private void LateUpdate()
@@ -87,6 +102,8 @@ namespace Snake3D
             Vector3 targetPos, targetLook;
             GetTargets(out targetPos, out targetLook);
             position = Vector3.SmoothDamp(position, targetPos, ref velocity, smoothTime, Mathf.Infinity, dt);
+            // SmoothDamp sonrası tekrar tepe altı koruması uygula (hızlı dönüşlerde clipping önlenir).
+            position.y = ClampAboveTerrain(position, snake.Head.position, 2.3f);
             lookPoint = Vector3.Lerp(lookPoint, targetLook, 1f - Mathf.Exp(-10f * dt));
             float targetRoll = topDown ? 0f : -snake.SmoothedTurn * bankAngle;
             roll = Mathf.Lerp(roll, targetRoll, 1f - Mathf.Exp(-6f * dt));

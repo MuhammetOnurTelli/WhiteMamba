@@ -37,10 +37,13 @@ Shader "Snake3D/GradientSky"
 
             fixed4 frag (v2f i) : SV_Target
             {
-                float3 d = normalize(i.dir);
-                float y = d.y;
-                fixed3 sky = y > 0 ? lerp(_Horizon.rgb, _Top.rgb, sqrt(y)) : lerp(_Horizon.rgb, _Bottom.rgb, sqrt(-y));
-                float sunDot = saturate(dot(d, normalize(_SunDir.xyz)));
+                float3 d = normalize(i.dir + float3(0.0, 1e-6, 0.0));
+                float y = clamp(d.y, -1.0, 1.0);
+                fixed3 sky = y >= 0.0
+                    ? lerp(_Horizon.rgb, _Top.rgb, sqrt(max(0.0, y)))
+                    : lerp(_Horizon.rgb, _Bottom.rgb, sqrt(max(0.0, -y)));
+                float3 sunDir = normalize(_SunDir.xyz + float3(0.0, 1e-5, 0.0));
+                float sunDot = saturate(dot(d, sunDir));
                 float halo = pow(sunDot, 10.0) * 0.35;
                 float disc = smoothstep(0.9985, 0.9996, sunDot) * 2.5;
                 sky += _SunColor.rgb * (halo + disc);

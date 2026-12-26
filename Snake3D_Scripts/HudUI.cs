@@ -12,7 +12,7 @@ namespace Snake3D
         private GUIStyle label, valueStyle, title, subStyle, btnStyle, badgeStyle, compassStyle, catchStyle;
         private Texture2D panelTex, btnTex, btnHoverTex, barBgTex;
         private Texture2D staminaTex, boostTex, hungerOkTex, hungerLowTex, accentTex, warnTex;
-        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake;
+        private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd;
 
         private static readonly string[] CardinalLabels = { "K", "D", "G", "B" };
         private static readonly Vector3[] CardinalDirs = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
@@ -35,6 +35,7 @@ namespace Snake3D
             dotRiver = MakeSolid(new Color(0.20f, 0.66f, 0.82f, 0.70f));
             dotLandmark = MakeSolid(new Color(0.36f, 0.92f, 0.82f, 0.90f));
             dotSnake = MakeSolid(new Color(0.45f, 1f, 0.45f, 1f));
+            dotHerd = MakeSolid(new Color(0.84f, 0.56f, 1.0f, 0.92f));
         }
 
         private void EnsureStyles()
@@ -103,7 +104,7 @@ namespace Snake3D
                 var wr = new Rect(w * 0.5f - 135, 130, 270, 30);
                 GUI.DrawTexture(wr, panelTex);
                 GUI.DrawTexture(new Rect(wr.x + 12, wr.y + 26, wr.width - 24, 2), warnTex);
-                GUI.Label(wr, "⚠ KANYON SINIRI", badgeStyle);
+                GUI.Label(wr, "⚠ DAĞ SINIRI", badgeStyle);
                 GUI.color = prev;
             }
 
@@ -193,12 +194,14 @@ namespace Snake3D
             if (game.GoldenPrey != null && game.GoldenPrey.Alive)
                 DrawCompassBlip(game.GoldenPrey.Position, fwd, cx, bar.y + 26, halfW, dotGold, 9f);
 
-            // Bölge & av kademesi rozeti
-            string zone = game.CurrentZoneName ?? "Çayır";
-            string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + "  •  " + game.Levels.CurrentBiomeName) : "";
-            var badge = new Rect(w * 0.5f - 170, 60, 340, 26);
+            // Bölge, kademe ve koordinat rozeti
+            string zone = game.CurrentZoneName ?? "Açık Bozkır";
+            Vector3 hp = game.Snake.Head.position;
+            string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + " • " + game.Levels.CurrentBiomeName) : "";
+            string coords = Mathf.RoundToInt(hp.x) + ", " + Mathf.RoundToInt(hp.z);
+            var badge = new Rect(w * 0.5f - 200, 60, 400, 26);
             GUI.DrawTexture(badge, panelTex);
-            GUI.Label(badge, zone + (lvl.Length > 0 ? "   |   " + lvl : ""), badgeStyle);
+            GUI.Label(badge, zone + (lvl.Length > 0 ? "  |  " + lvl : "") + "  (" + coords + ")", badgeStyle);
         }
 
         private void DrawCompassBlip(Vector3 targetPos, Vector3 snakeFwd, float cx, float y, float halfW, Texture2D tex, float size)
@@ -214,35 +217,46 @@ namespace Snake3D
 
         private void DrawMinimap(float w, float h)
         {
-            const float size = 148f;
+            const float size = 156f;
+            const float radarRange = 165f;
             var map = new Rect(w - size - 16, h - size - 16, size, size);
             GUI.DrawTexture(map, panelTex);
             if (game.Arena == null) return;
 
             float half = game.Arena.HalfSize;
-            float inner = size - 16f;
-            float ox = map.x + 8f;
-            float oy = map.y + 8f;
+            float inner = size - 18f;
+            float cx = map.x + size * 0.5f;
+            float cy = map.y + size * 0.5f;
+            float rPx = inner * 0.5f;
+            Vector3 sp = game.Snake.Head.position;
 
-            // Nehir kıvrımı çizimi
-            for (int i = 0; i < 20; i++)
+            // Yakındaki nehir & göl yüzey noktaları (yerel radar)
+            for (int i = -12; i <= 12; i++)
             {
-                float t = (float)i / 19f;
-                float wx = Mathf.Lerp(-half + 2f, half - 2f, t);
+                float wx = sp.x + i * 14f;
+                if (Mathf.Abs(wx) > half) continue;
                 float wz = WorldZones.RiverCenterZ(wx, half);
-                Vector2 pt = WorldToMap(wx, wz, half, ox, oy, inner);
-                GUI.DrawTexture(new Rect(pt.x - 3f, pt.y - 3f, 6f, 6f), dotRiver);
+                float dx = wx - sp.x, dz = wz - sp.z;
+                if (dx * dx + dz * dz < radarRange * radarRange)
+                    GUI.DrawTexture(new Rect(cx + (dx / radarRange) * rPx - 2.5f, cy - (dz / radarRange) * rPx - 2.5f, 5f, 5f), dotRiver);
+            }
+            DrawRadarCircle(WorldZones.LakeCenterA(half), WorldZones.LakeRadiusA(half), sp, radarRange, cx, cy, rPx, dotRiver);
+            DrawRadarCircle(WorldZones.LakeCenterB(half), WorldZones.LakeRadiusB(half), sp, radarRange, cx, cy, rPx, dotRiver);
+
+            // Uzak sürü odak işaretleri (radar kenarına sabitlenir)
+            var herds = game.Arena.HerdHotspots;
+            if (herds != null)
+            {
+                for (int i = 0; i < herds.Length; i++)
+                    DrawRadarEdgeMarker(herds[i], sp, radarRange, cx, cy, rPx - 3f, dotHerd, 5.5f);
             }
 
-            // 4 yön anıtı
+            // 4 yön dağ geçidi anıtları
             var landmarks = game.Arena.CardinalLandmarks;
             if (landmarks != null)
             {
                 for (int i = 0; i < landmarks.Length; i++)
-                {
-                    Vector2 pt = WorldToMap(landmarks[i].x, landmarks[i].z, half, ox, oy, inner);
-                    GUI.DrawTexture(new Rect(pt.x - 3f, pt.y - 3f, 6f, 6f), dotLandmark);
-                }
+                    DrawRadarEdgeMarker(landmarks[i], sp, radarRange, cx, cy, rPx - 1f, dotLandmark, 5f);
             }
 
             // Aktif avlar (renk kodlu)
@@ -251,26 +265,38 @@ namespace Snake3D
             for (int i = 0; i < prey.Count; i++)
             {
                 if (!prey[i].Alive) continue;
-                Vector2 pt = WorldToMap(prey[i].Position.x, prey[i].Position.z, half, ox, oy, inner);
-                float sz = prey[i].Spec.isGolden ? 7f : 4.5f;
+                float dx = prey[i].Position.x - sp.x;
+                float dz = prey[i].Position.z - sp.z;
+                Vector2 v = new Vector2(dx, dz) / radarRange;
+                if (v.sqrMagnitude > 1f) v.Normalize();
+                float sz = prey[i].Spec.isGolden ? 7.5f : 4.5f;
                 GUI.color = prey[i].Spec.blipColor;
-                GUI.DrawTexture(new Rect(pt.x - sz * 0.5f, pt.y - sz * 0.5f, sz, sz), dotWhite);
+                GUI.DrawTexture(new Rect(cx + v.x * rPx - sz * 0.5f, cy - v.y * rPx - sz * 0.5f, sz, sz), dotWhite);
             }
             GUI.color = prev;
 
-            // Yılan konumu + yön çizgisi
-            Vector3 sp = game.Snake.Head.position;
-            Vector2 sp2 = WorldToMap(sp.x, sp.z, half, ox, oy, inner);
-            Vector2 dirPt = WorldToMap(sp.x + game.Snake.Forward.x * 5f, sp.z + game.Snake.Forward.z * 5f, half, ox, oy, inner);
-            GUI.DrawTexture(new Rect(dirPt.x - 2f, dirPt.y - 2f, 4f, 4f), dotSnake);
-            GUI.DrawTexture(new Rect(sp2.x - 4f, sp2.y - 4f, 8f, 8f), dotSnake);
+            // Yılan merkez ve yön noktası
+            GUI.DrawTexture(new Rect(cx + game.Snake.Forward.x * 11f - 2f, cy - game.Snake.Forward.z * 11f - 2f, 4f, 4f), dotSnake);
+            GUI.DrawTexture(new Rect(cx - 4f, cy - 4f, 8f, 8f), dotSnake);
+            GUI.Label(new Rect(map.x + 6, map.y + 3, 56, 16), "RADAR", label);
         }
 
-        private static Vector2 WorldToMap(float x, float z, float half, float ox, float oy, float inner)
+        private static void DrawRadarCircle(Vector2 center, float radius, Vector3 sp, float range, float cx, float cy, float rPx, Texture2D tex)
         {
-            float u = Mathf.Clamp01((x + half) / (half * 2f));
-            float v = Mathf.Clamp01((z + half) / (half * 2f));
-            return new Vector2(ox + u * inner, oy + (1f - v) * inner);
+            float dx = center.x - sp.x;
+            float dz = center.y - sp.z;
+            if (dx * dx + dz * dz > (range + radius) * (range + radius)) return;
+            float px = cx + (dx / range) * rPx;
+            float py = cy - (dz / range) * rPx;
+            float sz = Mathf.Clamp((radius / range) * rPx * 1.8f, 6f, 34f);
+            GUI.DrawTexture(new Rect(px - sz * 0.5f, py - sz * 0.5f, sz, sz), tex);
+        }
+
+        private static void DrawRadarEdgeMarker(Vector3 worldPos, Vector3 sp, float range, float cx, float cy, float rPx, Texture2D tex, float size)
+        {
+            Vector2 v = new Vector2(worldPos.x - sp.x, worldPos.z - sp.z) / range;
+            if (v.sqrMagnitude > 1f) v.Normalize();
+            GUI.DrawTexture(new Rect(cx + v.x * rPx - size * 0.5f, cy - v.y * rPx - size * 0.5f, size, size), tex);
         }
 
         private void DrawStateOverlay(float w, float h)
@@ -355,7 +381,7 @@ namespace Snake3D
             {
                 panelTex, btnTex, btnHoverTex, barBgTex, staminaTex, boostTex,
                 hungerOkTex, hungerLowTex, accentTex, warnTex,
-                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake
+                dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd
             };
             foreach (var tx in all) if (tx != null) Destroy(tx);
         }
