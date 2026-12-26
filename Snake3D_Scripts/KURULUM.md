@@ -18,6 +18,8 @@
 | Dönüş | `A` / `D`, Sol / Sağ ok tuşları, ekranın sol/sağ yarısına basma |
 | **Atılma (Strike) & Hızlanma** | `Shift` / `Space`, iki parmakla basma |
 | Kamera (Takip / Geniş Keşif) | `C` |
+| Gün Işığı Modu (Otomatik / Altın Saat / Öğle / Alacakaranlık / Şafak) | `T` |
+| Yılan Derisi (Zümrüt Engerek / Beyaz Mamba / Altın Piton / Kara Mamba) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |
 | Ses Aç / Kapat | `M` veya sağ üst düğme |
 | Başla / Yeniden Başla | `Space` / `Enter` veya ekrana tıklama |

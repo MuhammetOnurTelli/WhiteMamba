@@ -2,9 +2,88 @@ using UnityEngine;
 
 namespace Snake3D
 {
-    /// <summary>Resources/Textures/Snake altındaki yüksek çözünürlüklü PBR yılan derisi dokularını yükler (yoksa prosedürel üretir).</summary>
+    /// <summary>
+    /// Resources/Textures/Snake altındaki yüksek çözünürlüklü PBR yılan derisi dokularını yükler
+    /// (yoksa prosedürel üretir) ve K tuşuyla değiştirilebilen 4 gerçekçi sürüngen derisi ön ayarı sunar.
+    /// </summary>
     public static class SnakeSkin
     {
+        public struct SkinPreset
+        {
+            public string name;
+            public Color baseTint;
+            public float smoothnessScale;
+            public float metallic;
+            public Color subtleEmission;
+        }
+
+        private static readonly SkinPreset[] Presets =
+        {
+            new SkinPreset
+            {
+                name = "Zümrüt Engerek",
+                baseTint = Color.white,
+                smoothnessScale = 0.92f,
+                metallic = 0.05f,
+                subtleEmission = Color.black
+            },
+            new SkinPreset
+            {
+                name = "Beyaz Mamba",
+                baseTint = new Color(1.55f, 1.52f, 1.44f),
+                smoothnessScale = 1.0f,
+                metallic = 0.14f,
+                subtleEmission = new Color(0.11f, 0.12f, 0.11f)
+            },
+            new SkinPreset
+            {
+                name = "Altın Piton",
+                baseTint = new Color(1.36f, 0.98f, 0.36f),
+                smoothnessScale = 0.98f,
+                metallic = 0.22f,
+                subtleEmission = new Color(0.06f, 0.04f, 0.01f)
+            },
+            new SkinPreset
+            {
+                name = "Kara Mamba",
+                baseTint = new Color(0.28f, 0.30f, 0.34f),
+                smoothnessScale = 1.0f,
+                metallic = 0.26f,
+                subtleEmission = new Color(0.02f, 0.02f, 0.03f)
+            }
+        };
+
+        public static int PresetCount { get { return Presets.Length; } }
+
+        public static string GetPresetName(int index)
+        {
+            return Presets[Mathf.Abs(index) % Presets.Length].name;
+        }
+
+        public static void ApplyPreset(Material mat, int index)
+        {
+            if (mat == null) return;
+            var p = Presets[Mathf.Abs(index) % Presets.Length];
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", p.baseTint);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", p.baseTint);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", p.smoothnessScale);
+            if (mat.HasProperty("_GlossMapScale")) mat.SetFloat("_GlossMapScale", p.smoothnessScale);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", p.metallic);
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                if (p.subtleEmission.maxColorComponent > 0.001f)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", p.subtleEmission);
+                }
+                else
+                {
+                    mat.DisableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", Color.black);
+                }
+            }
+        }
+
         public static Material CreateSnakeMaterial(out Texture2D[] createdFallbacks)
         {
             createdFallbacks = null;
@@ -14,14 +93,13 @@ namespace Snake3D
                 return VisualFactory.CreatePBRMaterial(
                     "Textures/Snake/snake",
                     Color.white,
-                    smoothness: 0.68f,
+                    smoothness: 0.72f,
                     metallic: 0.05f,
                     bumpScale: 1.35f,
                     tiling: Vector2.one,
                     occlusionStrength: 0.85f);
             }
 
-            // Dokular eksikse çalışma zamanında yedek albedo + normal haritası üret.
             const int size = 256;
             const float cell = 32f;
             var albedo = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat };

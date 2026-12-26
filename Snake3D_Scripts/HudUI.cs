@@ -306,7 +306,8 @@ namespace Snake3D
             {
                 case GameState.Ready:
                     head = "WHITE MAMBA";
-                    sub = "A / D veya oklar: Dön   •   Shift / Space: Atılma & Hızlan   •   C: Kamera\nAvları takip et, açlığın bitmeden yakala! Başlamak için Space / Enter";
+                    sub = "A/D: Dön  •  Shift/Space: Atılma  •  C: Kamera  •  T: Gün Işığı  •  K: Deri (" + game.Snake.CurrentSkinName + ")"
+                        + "\nAvları takip et, açlığın bitmeden yakala! Başlamak için Space / Enter";
                     break;
                 case GameState.Paused:
                     head = "DURAKLATILDI";

@@ -36,6 +36,8 @@ Ayrıntılar: [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md) · Asset 
 | Dönüş | `A` / `D`, Sol / Sağ ok tuşları, ekranın sol/sağ yarısına basma |
 | **Atılma (Strike) & Hızlanma** | `Shift` / `Space`, iki parmakla basma |
 | Kamera (Takip / Geniş Keşif) | `C` |
+| Gün Işığı Modu | `T` |
+| Yılan Derisi (`Beyaz Mamba`, `Zümrüt`, `Altın`, `Kara`) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |
 | Ses Aç / Kapat | `M` veya sağ üst düğme |
 | Başla / Yeniden Başla | `Space` / `Enter` veya ekrana tıklama |

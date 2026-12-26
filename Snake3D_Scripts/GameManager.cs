@@ -61,6 +61,7 @@ namespace Snake3D
         private EnvironmentManager env;
         private PostProcessSetup postFx;
         private ParticleFX fx;
+        private SkyFlock skyFlock;
         private AudioSynth sound;
         private float comboTimer;
         private float overTime;
@@ -94,8 +95,14 @@ namespace Snake3D
             fx = NewChild<ParticleFX>("FX");
             fx.Init(Arena);
 
+            sound = NewChild<AudioSynth>("Audio");
+            sound.Init();
+
             food = NewChild<FoodSpawner>("Wildlife");
-            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
+            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
+
+            skyFlock = NewChild<SkyFlock>("SkyFlock");
+            skyFlock.Init(Arena);
 
             Camera cam = Camera.main;
             if (cam == null)
@@ -112,9 +119,6 @@ namespace Snake3D
 
             if (FindAnyObjectByType<AudioListener>(FindObjectsInactive.Exclude) == null)
                 cam.gameObject.AddComponent<AudioListener>();
-
-            sound = NewChild<AudioSynth>("Audio");
-            sound.Init();
 
             Levels = NewChild<Levels>("Levels");
             Levels.Init(Arena, env, fx, hazardModelPrefab);
@@ -163,6 +167,7 @@ namespace Snake3D
 
             if (InputReader.CameraTogglePressed()) chase.Toggle();
             if (InputReader.TimeOfDayTogglePressed() && env != null) env.CycleLightingMode();
+            if (InputReader.SkinTogglePressed() && Snake != null) Snake.CycleSkin();
             if (InputReader.MutePressed()) ToggleMute();
 
             bool playing = State == GameState.Playing;
@@ -182,6 +187,7 @@ namespace Snake3D
             if (env != null) env.Tick(dt);
             if (postFx != null) postFx.Tick(dt, playing && Snake.Boosting);
             if (State != GameState.Paused && fx != null && Snake != null && Snake.Head != null) fx.Tick(dt, Snake.Head.position);
+            if (State != GameState.Paused && skyFlock != null && Snake != null && Snake.Head != null) skyFlock.Tick(dt, Snake.Head.position);
 
             switch (State)
             {

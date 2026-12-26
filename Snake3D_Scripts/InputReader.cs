@@ -123,5 +123,15 @@ namespace Snake3D
             return Input.GetKeyDown(KeyCode.T);
 #endif
         }
+
+        public static bool SkinTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.kKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.K);
+#endif
+        }
     }
 }

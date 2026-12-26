@@ -86,8 +86,12 @@ namespace Snake3D
         private bool prevBoostInput;
         private bool exhausted;
 
+        private const string SkinPrefKey = "Snake3D.SkinIndex";
+        private int skinIndex;
         private Material skinMat;
         private Texture2D[] fallbackTextures;
+
+        public string CurrentSkinName { get { return SnakeSkin.GetPresetName(skinIndex); } }
 
         public void Init(ArenaBuilder arenaRef, GameObject customHead)
         {
@@ -97,6 +101,8 @@ namespace Snake3D
             path = new Vector3[capacity];
 
             skinMat = SnakeSkin.CreateSnakeMaterial(out fallbackTextures);
+            skinIndex = PlayerPrefs.GetInt(SkinPrefKey, 1); // Varsayılan: Beyaz Mamba!
+            SnakeSkin.ApplyPreset(skinMat, skinIndex);
             BuildHead();
 
             var bodyGo = new GameObject("SnakeBody");
@@ -198,6 +204,14 @@ namespace Snake3D
         public void SetFrenzy(bool active)
         {
             frenzyActive = active;
+        }
+
+        public void CycleSkin()
+        {
+            skinIndex = (skinIndex + 1) % SnakeSkin.PresetCount;
+            PlayerPrefs.SetInt(SkinPrefKey, skinIndex);
+            PlayerPrefs.Save();
+            SnakeSkin.ApplyPreset(skinMat, skinIndex);
         }
 
         /// <summary>Av yaklaşırken çenenin doğal biçimde açılması için en yakın av pozisyonunu bildirir.</summary>

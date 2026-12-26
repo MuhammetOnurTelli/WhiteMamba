@@ -15,9 +15,9 @@ namespace Snake3D
         public bool Muted { get; private set; }
 
         private AudioSource sfx, hum, ambient;
-        private AudioClip eat, bonus, swoosh, strikeClip, splashClip, thud, humClip, windClip;
+        private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, thud, humClip, windClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
-        private float lastTurn, swooshCooldown;
+        private float lastTurn, swooshCooldown, alertCooldown;
 
         public void Init()
         {
@@ -74,6 +74,17 @@ namespace Snake3D
                 spLp += (w - spLp) * 0.28f;
                 float env = Mathf.Exp(-t * 6.5f) * Mathf.Clamp01(t / 0.015f);
                 return spLp * env * 0.72f;
+            });
+
+            // Av ürkme: kuru çalı hışırtısı + kısa uyarı sesi
+            float alLp = 0f;
+            alertClip = LoadOrMake("Audio/alert", "PreyAlert", 0.22f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                alLp += (w - alLp) * 0.35f;
+                float rustle = alLp * Mathf.Exp(-t * 14f) * 0.42f;
+                float chirp = Tone(Mathf.Lerp(980f, 1340f, t / 0.22f), t) * Mathf.Exp(-t * 18f) * 0.16f;
+                return Mathf.Clamp(rustle + chirp, -1f, 1f);
             });
 
             // Çarpışma / Açlık tükenmesi
@@ -150,6 +161,13 @@ namespace Snake3D
         public void Bonus() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(bonus, 0.9f); }
         public void Strike() { if (sfx == null) return; sfx.pitch = Random.Range(0.94f, 1.06f); sfx.PlayOneShot(strikeClip, 0.9f); }
         public void WaterSplash() { if (sfx == null || splashClip == null) return; sfx.pitch = Random.Range(0.92f, 1.12f); sfx.PlayOneShot(splashClip, 0.65f); }
+        public void PreyAlert()
+        {
+            if (sfx == null || alertClip == null || alertCooldown > 0f) return;
+            alertCooldown = 0.55f;
+            sfx.pitch = Random.Range(0.90f, 1.16f);
+            sfx.PlayOneShot(alertClip, 0.45f);
+        }
         public void GameOver() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 
         public void ToggleMute()
@@ -170,6 +188,7 @@ namespace Snake3D
         public void Tick(float dt, bool boosting, float turn)
         {
             if (sfx == null || hum == null) return;
+            if (alertCooldown > 0f) alertCooldown -= dt;
             hum.volume = Mathf.MoveTowards(hum.volume, boosting ? 0.30f : 0f, dt * 2.2f);
             swooshCooldown -= dt;
             if (turn != 0f && turn != lastTurn && swooshCooldown <= 0f)

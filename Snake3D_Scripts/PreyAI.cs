@@ -60,21 +60,25 @@ namespace Snake3D
         private float clock;
         private float dustTimer;
         private float scentTimer;
+        private float startleTimer;
+        private bool wasAlerted;
         private float lifetime;
         private float age;
         private float zigSign = 1f;
         private Action<Vector3> onDust;
         private Action<Vector3, bool> onScent;
+        private Action onAlert;
 
         private bool built;
         private Material mainMat, accentMat, darkMat, haloMat;
 
-        public void BuildVisual(PreyArchetype archetype, PreySpec spec, GameObject customPrefab, Action<Vector3> dustCallback, Action<Vector3, bool> scentCallback = null)
+        public void BuildVisual(PreyArchetype archetype, PreySpec spec, GameObject customPrefab, Action<Vector3> dustCallback, Action<Vector3, bool> scentCallback = null, Action alertCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
             onDust = dustCallback;
             onScent = scentCallback;
+            onAlert = alertCallback;
 
             if (built) return;
             built = true;
@@ -251,6 +255,8 @@ namespace Snake3D
             lifetime = maxLifetime;
             dustTimer = 0f;
             scentTimer = 0f;
+            startleTimer = 0f;
+            wasAlerted = false;
             zigSign = UnityEngine.Random.value < 0.5f ? -1f : 1f;
             PickWanderTarget();
             Alive = true;
@@ -298,6 +304,12 @@ namespace Snake3D
 
             if (distToSnake < Spec.detectRadius)
             {
+                if (!wasAlerted)
+                {
+                    wasAlerted = true;
+                    startleTimer = 0.24f;
+                    if (onAlert != null) onAlert();
+                }
                 urgent = true;
                 Vector3 away = distToSnake > 0.01f ? -toSnake / distToSnake : -snakeForward;
 
@@ -349,6 +361,7 @@ namespace Snake3D
             }
             else
             {
+                wasAlerted = false;
                 state = Behavior.Graze;
                 stateTimer -= dt;
                 Vector3 toTarget = wanderTarget - transform.position;
@@ -426,10 +439,16 @@ namespace Snake3D
                 }
             }
 
-            // Zıplama/koşma dikey salınımı
-            float hop = Archetype == PreyArchetype.Rabbit
+            // Zıplama/koşma + ilk ürkme sıçraması
+            float startleHop = 0f;
+            if (startleTimer > 0f)
+            {
+                startleTimer = Mathf.Max(0f, startleTimer - dt);
+                startleHop = Mathf.Sin((startleTimer / 0.24f) * Mathf.PI) * (Archetype == PreyArchetype.Rabbit ? 0.65f : 0.48f);
+            }
+            float hop = startleHop + (Archetype == PreyArchetype.Rabbit
                 ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 10.5f : 3.5f))) * (urgent ? 0.34f : 0.12f)
-                : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f);
+                : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f));
             visualRoot.localPosition = new Vector3(0f, hop, 0f);
 
             if (tail != null && Archetype == PreyArchetype.Deer)
