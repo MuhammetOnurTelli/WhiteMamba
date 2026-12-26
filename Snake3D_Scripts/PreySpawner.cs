@@ -48,6 +48,7 @@ namespace Snake3D
         private Action<Vector3> leafCallback;
         private Action<Vector3> waterRippleCallback;
         private Action<Vector3> venomScentCallback;
+        private Action<Vector3> injuryDropCallback;
 
         private readonly List<PreyAI> rabbitPool = new List<PreyAI>();
         private readonly List<PreyAI> deerPool = new List<PreyAI>();
@@ -179,7 +180,8 @@ namespace Snake3D
             GameObject goldenStagPrefab = null,
             Action<Vector3> onWaterRipple = null,
             GameObject frogPrefab = null,
-            Action<Vector3> onVenomScent = null)
+            Action<Vector3> onVenomScent = null,
+            Action<Vector3> onInjuryDrop = null)
         {
             arena = arenaRef;
             snake = snakeRef;
@@ -189,6 +191,7 @@ namespace Snake3D
             leafCallback = onLeafBurst;
             waterRippleCallback = onWaterRipple;
             venomScentCallback = onVenomScent;
+            injuryDropCallback = onInjuryDrop;
 
             Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 14, rabbitPrefab);
             Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
@@ -215,7 +218,7 @@ namespace Snake3D
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
             var ai = go.AddComponent<PreyAI>();
-            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback, waterRippleCallback, venomScentCallback);
+            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback, waterRippleCallback, venomScentCallback, injuryDropCallback);
             return ai;
         }
 
@@ -332,7 +335,7 @@ namespace Snake3D
                 {
                     bool rawNeedsConstrict = EcologyRules.RequiresConstriction(prey.Archetype, prey.IsDowned);
                     bool applyVenomNow = venomStyle && rawNeedsConstrict && !prey.IsEnvenomed;
-                    bool needConstrict = rawNeedsConstrict && !applyVenomNow && !(prey.IsEnvenomed && prey.VenomProgress >= 0.55f);
+                    bool needConstrict = rawNeedsConstrict && !applyVenomNow && !prey.IsWounded && !(prey.IsEnvenomed && prey.VenomProgress >= 0.55f);
                     capture = new CaptureResult
                     {
                         captured = true,

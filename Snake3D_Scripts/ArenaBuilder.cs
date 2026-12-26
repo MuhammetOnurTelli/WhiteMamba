@@ -10,6 +10,8 @@ namespace Snake3D
     /// </summary>
     public class ArenaBuilder : MonoBehaviour
     {
+        public enum SurfaceType { Normal, Mud, Sand, Snow, RockLedge }
+
         public float HalfSize { get; private set; }
         public float WaterLevel { get { return TerrainField.WaterLevel + waterLevelOffset; } }
         public TerrainField Field { get; private set; }
@@ -304,13 +306,32 @@ namespace Snake3D
             }
         }
 
-        public void Tick(Vector3 focusPos)
+        public SurfaceType GetSurfaceType(Vector3 pos, string biomeKey, float rainIntensity)
+        {
+            if (GetNormalAt(pos.x, pos.z).y < 0.83f) return SurfaceType.RockLedge;
+            float gy = GetHeightAt(pos.x, pos.z);
+            if (gy < WaterLevel + 1.15f || (rainIntensity > 0.45f && biomeKey == "forest" && gy < 1.8f))
+                return SurfaceType.Mud;
+            if (biomeKey == "desert") return SurfaceType.Sand;
+            if (biomeKey == "ice") return SurfaceType.Snow;
+            return SurfaceType.Normal;
+        }
+
+        public void Tick(Vector3 focusPos, float windStrength = 0f)
         {
             if (chunkManager != null) chunkManager.Tick(focusPos);
             if (waterMat != null && waterMat.HasProperty("_DetailAlbedoMap"))
             {
-                waterScroll += Time.deltaTime * Mathf.Lerp(0.055f, 0.115f, rainWetness);
+                waterScroll += Time.deltaTime * Mathf.Lerp(0.055f, 0.115f, rainWetness) * (1f + windStrength * 0.6f);
                 waterMat.SetTextureOffset("_DetailAlbedoMap", new Vector2(waterScroll, waterScroll * 0.63f));
+            }
+            if (windStrength > 0.1f && grassMat != null && bushMat != null)
+            {
+                float gust = 0.94f + Mathf.Sin(Time.time * 5.2f) * 0.06f * windStrength;
+                Color gc = new Color(0.32f, 0.50f, 0.20f) * gust;
+                Color bc = new Color(0.22f, 0.38f, 0.17f) * gust;
+                if (grassMat.HasProperty("_BaseColor")) grassMat.SetColor("_BaseColor", gc);
+                if (bushMat.HasProperty("_BaseColor")) bushMat.SetColor("_BaseColor", bc);
             }
         }
 

@@ -44,6 +44,8 @@ namespace Snake3D
         public readonly List<Vector2> TrailPoints = new List<Vector2>(MaxTrailPoints);
         public readonly List<Vector2> KillPoints = new List<Vector2>(MaxKillPoints);
         public readonly int[] Heatmap = new int[HeatmapGrid * HeatmapGrid];
+        public readonly int[] RunBiomeKills = new int[4];
+        public readonly List<string> Timeline = new List<string>(8);
 
         private float sampleTimer;
         private Vector2 lastSampleNorm;
@@ -90,7 +92,9 @@ namespace Snake3D
             BossStatusLabel = "Karşılaşılmadı";
             TrailPoints.Clear();
             KillPoints.Clear();
+            Timeline.Clear();
             Array.Clear(Heatmap, 0, Heatmap.Length);
+            Array.Clear(RunBiomeKills, 0, RunBiomeKills.Length);
             sampleTimer = 0f;
             lastSampleNorm = new Vector2(99f, 99f);
         }
@@ -124,7 +128,11 @@ namespace Snake3D
             int idx = Mathf.Clamp((int)arch, 0, 4);
             Data.preySeen[idx] = true;
             Data.preyKills[idx]++;
-            if (biomeIndex >= 0 && biomeIndex < 4) Data.biomeKills[biomeIndex]++;
+            if (biomeIndex >= 0 && biomeIndex < 4)
+            {
+                Data.biomeKills[biomeIndex]++;
+                RunBiomeKills[biomeIndex]++;
+            }
 
             if (scavenged) KillsScavenged++;
             if (arch == PreyArchetype.Rabbit || arch == PreyArchetype.RiverFrog) KillsSmall++;
@@ -157,6 +165,22 @@ namespace Snake3D
             {
                 BossStatusLabel = "Çatışıldı";
             }
+        }
+
+        public void AddTimelineEvent(string label)
+        {
+            if (Timeline.Count >= 6) return;
+            int sec = Mathf.RoundToInt(RunDuration);
+            Timeline.Add((sec / 60) + ":" + (sec % 60).ToString("00") + " " + label);
+        }
+
+        public string BuildShareableSummary(int score, int preyCount, float distance, string bestHighlight)
+        {
+            int sec = Mathf.RoundToInt(RunDuration);
+            return "WhiteMamba | Skor:" + score + " | Süre:" + (sec / 60) + ":" + (sec % 60).ToString("00")
+                 + " | Boy:" + RunMaxLength + " | Av:" + preyCount + " (K:" + KillsSmall + "/O:" + KillsMid + "/B:" + KillsHeavy + "/N:" + KillsRare + "/L:" + KillsScavenged + ")"
+                 + " | Biyom(O/Ç/B/V):" + RunBiomeKills[0] + "/" + RunBiomeKills[1] + "/" + RunBiomeKills[2] + "/" + RunBiomeKills[3]
+                 + " | Mesafe:" + Mathf.RoundToInt(distance) + "m | Boss:" + BossStatusLabel + " | Öne Çıkan:" + bestHighlight;
         }
 
         public void FinishRun(int finalLength)

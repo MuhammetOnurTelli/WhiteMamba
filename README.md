@@ -18,6 +18,10 @@ Unity 2022.3 LTS ve Unity 6 (URP) için geliştirilmiş **1000×1000m** oynanabi
 - **Ekoloji Fraksiyon Matrisi & Boğma/Yutma Döngüsü (`EcologyRules`, `SnakeController`, `PreyAI`, `PredatorAI`)**:
   - **Kurt / Puma:** küçük/orta avları (`Tavşan`, `Nehir Kurbağası`, `Geyik`) aktif avlar, devirdiği avı `12 sn` leş (`Kill-Steal`, `+15` ekstra skor) olarak bırakır; **Ayı**'lara asla saldırmaz ve `18–20m` mesafede geri çekilir (`Yield`). Oyuncu zayıfsa veya av boğuyorsa kurtlar daha agresif pusu kurar.
   - **Boğma (`Constriction`) & Sindirim Şişkinliği (`Bolus`):** `Tavşan`/`Nehir Kurbağası`/leşler anında yutulurken, **Geyik (`1.35 sn`)**, **Altın Geyik (`1.65 sn`)** ve **Yaban Domuzu (`1.90 sn`)** için yılan avın etrafına sarılır (`Shift/Space`: sıkıştır, `A/D`: bırak). Yutma anında çene `49°` açılır ve `bolus` şişkinliği gövdeden yavaşça ilerler.
+- **Yavru Yılanlar, Sürü Morali, Zemin Tutuşu, Fotoğraf Modu & Erişilebilirlik (`BroodSystem`, `HighlightReplay`, `GameSettings`)**:
+  - **Yavrular (`B`):** Ana Yuva'da `3` yavruya kadar çıkarılabilir (yuvayı korurken hırsızlığı `%75` azaltır, eşlik modunda av işaretler). Kurt Alfası yenilirse sürü dağılır; **Ayı vs. Kurt/Puma** üçlü çatışmaları yaralanma ve kan/koku izi bırakır.
+  - **Zemin Tutuşu & Tepe Pususu (`X`):** `Çamur`/`Kum`/`Kar` sürtünmesi ve kayalık sırtlarda bekleyip **`1.55×` atılma** pususu.
+  - **Fotoğraf Modu (`H`/`F2`) & Ayarlar (`G`/`F1`):** Serbest yörünge kamera, 3 zorluk ön ayarı, renk körü uyumlu termal paletler, yönlü altyazılar, `FOV`/`HUD` ölçeği, `90` karelik `HighlightReplay` halka tamponu ve **`Özeti Kopyala`** butonu.
 - **Ana Yuva, Leş Çürümesi, Dünya Olayları, Bölge Bossu & Saha Günlüğü (`TerritoryDenSystem`, `EcosystemEvents`, `ApexBossAI`, `FieldJournal`)**:
   - **Ana Yuva (`F`):** Kaya sığınağını sahiplen, fazla erzak depola (`0/6`), acil açlık/enerji yenile; korumasız bırakılırsa çakallar çalabilir.
   - **Leş Çürümesi & Göç:** Taze → Talan Edilmiş → Kemik aşamaları, leş üzerinde dönen leşçil kuşlar (`SkyFlock`), yerdeki çakallar ve vadiden geçen **5'li geyik göç dalgaları**.
@@ -56,6 +60,7 @@ Ayrıntılar: [Snake3D_Scripts/KURULUM.md](Snake3D_Scripts/KURULUM.md) · Asset 
 | **Termal Görüş / Av Stili / Hava** | `Q/E` · `V` · `O` |
 | **Deri Değiştir / Ana Yuva (Kaya Sığınağı)** | `F` (seçim: `1–4`) |
 | **Saha Günlüğü / Dünya Olayı** | `Tab`/`J` · `U` |
+| **Yavru / Tepe Pususu / Foto / Ayarlar** | `B` · `X` · `H`/`F2` · `G`/`F1` |
 | Gün Işığı Modu | `T` |
 | Yılan Derisi (`Beyaz Mamba`, `Zümrüt`, `Altın`, `Kara`) | `K` |
 | Duraklat / Devam | `P` / `Esc` veya sağ üst düğme |

@@ -105,7 +105,7 @@ namespace Snake3D
             return "YUVA İŞARETLENDİ (" + Mathf.RoundToInt(dist) + "m)";
         }
 
-        public void Tick(float dt, Vector3 playerPos, SnakeController snake, Action<string> onBanner, Action onChime)
+        public void Tick(float dt, Vector3 playerPos, SnakeController snake, Action<string> onBanner, Action onChime, float theftSlowdownMult = 1f)
         {
             if (!HasClaimedDen) return;
 
@@ -151,7 +151,7 @@ namespace Snake3D
             }
             else if (CachedRations > 0 && distSq > 75f * 75f)
             {
-                unguardedTimer += dt;
+                unguardedTimer += dt * Mathf.Clamp(theftSlowdownMult, 0.1f, 1.5f);
                 if (unguardedTimer >= 45f)
                 {
                     unguardedTimer = 0f;

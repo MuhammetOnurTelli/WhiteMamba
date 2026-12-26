@@ -22,6 +22,10 @@ namespace Snake3D
         private float roll, punch, fov;
         private float shakeStrength, shakeTime;
         private bool topDown;
+        public bool PhotoMode { get; private set; }
+        private float photoYaw;
+        private float photoPitch = 22f;
+        private float photoDist = 8.5f;
 
         public void Init(SnakeController snakeRef, ArenaBuilder arenaRef)
         {
@@ -36,6 +40,34 @@ namespace Snake3D
         }
 
         public void Toggle() { topDown = !topDown; }
+
+        public void TogglePhotoMode()
+        {
+            PhotoMode = !PhotoMode;
+            if (PhotoMode && snake != null && snake.Head != null)
+            {
+                Vector3 fwd = snake.Forward.sqrMagnitude > 0.01f ? snake.Forward : Vector3.forward;
+                photoYaw = Mathf.Atan2(-fwd.x, -fwd.z) * Mathf.Rad2Deg;
+                photoPitch = 22f;
+                photoDist = 8.5f;
+            }
+        }
+
+        public void TickPhotoMode(float dt, float yawInput, float pitchInput, float zoomInput)
+        {
+            if (!PhotoMode || snake == null || snake.Head == null) return;
+            photoYaw += yawInput * 78f * dt;
+            photoPitch = Mathf.Clamp(photoPitch + pitchInput * 45f * dt, 6f, 68f);
+            photoDist = Mathf.Clamp(photoDist - zoomInput * 10f * dt, 3.5f, 24f);
+            Quaternion q = Quaternion.Euler(photoPitch, photoYaw, 0f);
+            Vector3 anchor = snake.Head.position + Vector3.up * 0.6f;
+            Vector3 desired = anchor + q * new Vector3(0f, 0f, -photoDist);
+            desired.y = ClampAboveTerrain(desired, anchor, 1.5f);
+            position = Vector3.Lerp(position, desired, 1f - Mathf.Exp(-10f * dt));
+            lookPoint = Vector3.Lerp(lookPoint, anchor, 1f - Mathf.Exp(-12f * dt));
+            transform.position = position;
+            transform.rotation = Quaternion.LookRotation(lookPoint - position, Vector3.up);
+        }
 
         public void Punch(float strength)
         {
@@ -78,6 +110,11 @@ namespace Snake3D
                 look = snake.ConstrictionAnchor + Vector3.up * 0.45f;
                 pos = look - approach * (distance * 0.74f) + Vector3.up * (height * 0.86f);
             }
+            else if (snake.IsPerched)
+            {
+                look = head + snake.Forward * 7.5f - Vector3.up * 1.2f;
+                pos = head - snake.Forward * (distance * 1.05f) + Vector3.up * (height * 1.28f);
+            }
             else
             {
                 pos = head - snake.Forward * distance + Vector3.up * height;
@@ -102,9 +139,12 @@ namespace Snake3D
 
         private void LateUpdate()
         {
-            if (snake == null) return;
+            if (snake == null || PhotoMode) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             if (dt <= 0f) return;
+
+            fieldOfView = GameSettings.Current.Data.cameraFov;
+            smoothTime = GameSettings.Current.Data.cameraSmooth;
 
             Vector3 targetPos, targetLook;
             GetTargets(out targetPos, out targetLook);

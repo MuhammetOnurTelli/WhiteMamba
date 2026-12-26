@@ -13,6 +13,8 @@ namespace Snake3D
         private Texture2D panelTex, btnTex, btnHoverTex, barBgTex;
         private Texture2D staminaTex, boostTex, hungerOkTex, hungerLowTex, accentTex, warnTex;
         private Texture2D dotWhite, dotGold, dotRiver, dotLandmark, dotSnake, dotHerd, dotPredator, dotShelter, dotCarcass;
+        private string copiedNoticeTimerText = string.Empty;
+        private float copiedNoticeTimer;
 
         private static readonly string[] CardinalLabels = { "K", "D", "G", "B" };
         private static readonly Vector3[] CardinalDirs = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
@@ -80,11 +82,21 @@ namespace Snake3D
             if (game == null || game.Snake == null || game.Snake.Head == null) return;
             EnsureStyles();
 
-            float scale = Mathf.Max(0.45f, Mathf.Min(Screen.height / 720f, Screen.width / 720f));
+            float scale = Mathf.Max(0.45f, Mathf.Min(Screen.height / 720f, Screen.width / 720f)) * GameSettings.Current.Data.hudScale;
             float w = Screen.width / scale;
             float h = Screen.height / scale;
             Matrix4x4 old = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            if (copiedNoticeTimer > 0f) copiedNoticeTimer = Mathf.Max(0f, copiedNoticeTimer - Time.unscaledDeltaTime);
+
+            if (game.State == GameState.PhotoMode)
+            {
+                var pb = new Rect(w * 0.5f - 280, h - 48, 560, 30);
+                GUI.DrawTexture(pb, panelTex);
+                GUI.Label(pb, "FOTOĞRAF / GÖZLEM MODU  •  A/D: Döndür  •  W/S: Açı  •  Shift: Yakınlaş  •  H/F2: Çık", badgeStyle);
+                GUI.matrix = old;
+                return;
+            }
 
             DrawStatsCard();
             DrawTopCompass(w);
@@ -136,6 +148,13 @@ namespace Snake3D
                 eStyle.normal.textColor = new Color(1.0f, 0.88f, 0.48f);
                 GUI.Label(er, game.LastEcoBanner, eStyle);
                 GUI.color = prev;
+            }
+
+            if (game.State == GameState.Playing && GameSettings.Current.Data.subtitlesEnabled && game.Sound != null && game.Sound.SubtitleTimer > 0f && !string.IsNullOrEmpty(game.Sound.CurrentSubtitle))
+            {
+                var subRect = new Rect(w * 0.5f - 190, h - 134, 380, 26);
+                GUI.DrawTexture(subRect, panelTex);
+                GUI.Label(subRect, game.Sound.CurrentSubtitle, badgeStyle);
             }
 
             if (game.State == GameState.Playing && game.Snake.IsConstricting && game.Snake.ConstrictTarget != null)
@@ -215,7 +234,7 @@ namespace Snake3D
 
         private void DrawStatsCard()
         {
-            var card = new Rect(16, 16, 238, 246);
+            var card = new Rect(16, 16, 238, 268);
             GUI.DrawTexture(card, panelTex);
             GUI.DrawTexture(new Rect(card.x + 14, card.y + 11, card.width - 28, 2), accentTex);
 
@@ -246,6 +265,14 @@ namespace Snake3D
                 ? ("YUVA: " + game.Den.CachedRations + "/" + TerritoryDenSystem.MaxCachedRations + "  •  ÇANTA: " + game.Den.CarriedRations + "/" + TerritoryDenSystem.MaxCarriedRations)
                 : "YUVA: [F] ile Sığınak Seç  •  [Tab]";
             GUI.Label(new Rect(card.x + 16, card.y + 216, card.width - 32, 18), denInfo, label);
+
+            string surf = game.Snake.CurrentSurface == ArenaBuilder.SurfaceType.Mud ? "ÇAMUR"
+                        : game.Snake.CurrentSurface == ArenaBuilder.SurfaceType.Sand ? "KUM"
+                        : game.Snake.CurrentSurface == ArenaBuilder.SurfaceType.Snow ? "KAR"
+                        : game.Snake.CurrentSurface == ArenaBuilder.SurfaceType.RockLedge ? "SİPER [X]" : "TOPRAK";
+            int broodCount = game.Brood != null ? game.Brood.ActiveCount : 0;
+            string extra = (game.Snake.IsPerched ? "TEPE PUSUSU" : surf) + "  •  YAVRU: " + broodCount + "/" + BroodSystem.MaxBroodlings + " [B]";
+            GUI.Label(new Rect(card.x + 16, card.y + 236, card.width - 32, 18), extra, label);
         }
 
         private void DrawTopCompass(float w)
@@ -350,6 +377,9 @@ namespace Snake3D
                 for (int i = 0; i < herds.Length; i++)
                     DrawRadarEdgeMarker(herds[i], sp, radarRange, cx, cy, rPx - 3f, dotHerd, 5.5f);
             }
+
+            if (game.Brood != null && game.Brood.HasBroodPing)
+                DrawRadarEdgeMarker(game.Brood.BroodPingPos, sp, radarRange, cx, cy, rPx - 2f, dotLandmark, 7.5f);
 
             // Kaya sığınakları (deri değişimi noktaları) ve Ana Yuva
             var shelters = game.Arena.RockyShelters;
@@ -469,6 +499,12 @@ namespace Snake3D
 
         private void DrawStateOverlay(float w, float h)
         {
+            if (game.State == GameState.Settings)
+            {
+                DrawSettingsOverlay(w, h);
+                return;
+            }
+
             if (game.State == GameState.Journal && game.Journal != null)
             {
                 DrawJournalOverlay(w, h);
@@ -532,6 +568,37 @@ namespace Snake3D
             GUI.Label(new Rect(box.x + 32, box.y + 112, box.width - 64, 76), sub, subStyle);
         }
 
+        private void DrawSettingsOverlay(float w, float h)
+        {
+            var box = new Rect(w * 0.5f - 280, h * 0.5f - 175, 560, 350);
+            GUI.DrawTexture(box, panelTex);
+            GUI.DrawTexture(new Rect(box.x + 80, box.y + 16, box.width - 160, 2f), accentTex);
+            var hStyle = new GUIStyle(title) { fontSize = 28 };
+            GUI.Label(new Rect(box.x, box.y + 22, box.width, 40), "AYARLAR & ERİŞİLEBİLİRLİK (G)", hStyle);
+
+            var s = GameSettings.Current;
+            if (GUI.Button(new Rect(box.x + 36, box.y + 76, 488, 36), "Zorluk: " + s.GetDifficultyLabel(), btnStyle))
+                s.CycleDifficulty();
+            if (GUI.Button(new Rect(box.x + 36, box.y + 120, 488, 36), "Termal Palet: " + s.GetPaletteLabel(), btnStyle))
+                s.CycleThermalPalette();
+            if (GUI.Button(new Rect(box.x + 36, box.y + 164, 488, 36), "Yönlü Altyazılar: " + (s.Data.subtitlesEnabled ? "Açık" : "Kapalı"), btnStyle))
+            {
+                s.Data.subtitlesEnabled = !s.Data.subtitlesEnabled;
+                s.Save();
+            }
+
+            GUI.Label(new Rect(box.x + 42, box.y + 212, 180, 26), "FOV: " + Mathf.RoundToInt(s.Data.cameraFov), label);
+            if (GUI.Button(new Rect(box.x + 240, box.y + 210, 60, 28), "-", btnStyle)) { s.Data.cameraFov = Mathf.Clamp(s.Data.cameraFov - 4f, 48f, 78f); s.Save(); }
+            if (GUI.Button(new Rect(box.x + 310, box.y + 210, 60, 28), "+", btnStyle)) { s.Data.cameraFov = Mathf.Clamp(s.Data.cameraFov + 4f, 48f, 78f); s.Save(); }
+
+            GUI.Label(new Rect(box.x + 42, box.y + 248, 180, 26), "HUD Ölçek: " + s.Data.hudScale.ToString("0.00"), label);
+            if (GUI.Button(new Rect(box.x + 240, box.y + 246, 60, 28), "-", btnStyle)) { s.Data.hudScale = Mathf.Clamp(s.Data.hudScale - 0.05f, 0.80f, 1.25f); s.Save(); }
+            if (GUI.Button(new Rect(box.x + 310, box.y + 246, 60, 28), "+", btnStyle)) { s.Data.hudScale = Mathf.Clamp(s.Data.hudScale + 0.05f, 0.80f, 1.25f); s.Save(); }
+
+            if (GUI.Button(new Rect(box.x + 180, box.y + 294, 200, 36), "Kapat (G / Esc)", btnStyle))
+                game.CloseOverlayToPlay();
+        }
+
         private void DrawJournalOverlay(float w, float h)
         {
             var box = new Rect(w * 0.5f - 330, h * 0.5f - 190, 660, 380);
@@ -582,13 +649,14 @@ namespace Snake3D
 
             var j = game.Journal;
             int sec = Mathf.RoundToInt(j.RunDuration);
+            string hiTitle = game.Replay != null ? game.Replay.BestClipTitle : "Yok";
             string stats = "Skor: " + game.Score + "  (En iyi: " + game.HighScore + ")"
                          + "\nSüre: " + (sec / 60) + ":" + (sec % 60).ToString("00") + "   •   En Uzun: " + j.RunMaxLength
                          + "\nKüçük: " + j.KillsSmall + "  •  Orta: " + j.KillsMid + "  •  Büyük: " + j.KillsHeavy
                          + "\nNadir: " + j.KillsRare + "  •  Leş: " + j.KillsScavenged
-                         + "\nMesafe: " + Mathf.RoundToInt(game.DistanceTraveled) + "m"
-                         + "\nBoss Durumu: " + j.BossStatusLabel;
-            GUI.Label(new Rect(box.x + 36, box.y + 84, 380, 175), stats, subStyle);
+                         + "\nBiyom (O/Ç/B/V): " + j.RunBiomeKills[0] + "/" + j.RunBiomeKills[1] + "/" + j.RunBiomeKills[2] + "/" + j.RunBiomeKills[3]
+                         + "\nBoss: " + j.BossStatusLabel + "  •  Öne Çıkan: " + hiTitle;
+            GUI.Label(new Rect(box.x + 36, box.y + 82, 410, 178), stats, subStyle);
 
             // 164x164 2D İz & Isı Haritası Recap
             var map = new Rect(box.x + 468, box.y + 86, 164, 164);
@@ -626,7 +694,13 @@ namespace Snake3D
                 GUI.DrawTexture(new Rect(px - 2.5f, py - 2.5f, 5f, 5f), dotGold);
             }
             GUI.Label(new Rect(map.x, map.y + 168, map.width, 18), "İZ & ISI HARİTASI", label);
-            GUI.Label(new Rect(box.x + 24, box.y + 292, box.width - 48, 34), "Yeniden avlanmak için Space / Enter veya tıkla", subStyle);
+            if (GUI.Button(new Rect(box.x + 36, box.y + 292, 180, 34), copiedNoticeTimer > 0f ? copiedNoticeTimerText : "Özeti Kopyala", btnStyle))
+            {
+                GUIUtility.systemCopyBuffer = j.BuildShareableSummary(game.Score, game.PreyHunted, game.DistanceTraveled, hiTitle);
+                copiedNoticeTimerText = "Kopyalandı ✓";
+                copiedNoticeTimer = 2.0f;
+            }
+            GUI.Label(new Rect(box.x + 228, box.y + 292, 430, 34), "Yeniden avlanmak için Space / Enter veya tıkla", subStyle);
         }
 
         private void Row(Rect card, float yOffset, string key, string val)

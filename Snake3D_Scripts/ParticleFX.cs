@@ -28,7 +28,7 @@ namespace Snake3D
         private readonly Bit[] rainBits = new Bit[RainPool];
         private readonly Transform[] motes = new Transform[MoteCount];
         private readonly Vector3[] moteOffset = new Vector3[MoteCount];
-        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, venomMat, rainMat, shedMat, leafMat, windMat, moteMat;
+        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, venomMat, rainMat, shedMat, bloodMat, wetDropMat, leafMat, windMat, moteMat;
         private ArenaBuilder arena;
         private int next;
         private int nextRain;
@@ -38,6 +38,7 @@ namespace Snake3D
         private float windTimer;
         private float rainSpawnTimer;
         private float rainRippleTimer;
+        private float wetTrailTimer;
         private float scentReveal;
         private float rainIntensity;
         private bool risingEmbers;
@@ -57,6 +58,8 @@ namespace Snake3D
             venomMat = VisualFactory.CreateMaterial(new Color(0.42f, 1.0f, 0.14f), 2.3f, 0.6f, 0f);
             rainMat = VisualFactory.CreateMaterial(new Color(0.74f, 0.86f, 1.0f), 0.38f, 0.95f, 0.1f);
             shedMat = VisualFactory.CreateMaterial(new Color(0.92f, 0.94f, 0.96f), 0.55f, 0.82f, 0.18f);
+            bloodMat = VisualFactory.CreateMaterial(new Color(0.76f, 0.08f, 0.08f), 0.95f, 0.65f, 0f);
+            wetDropMat = VisualFactory.CreateMaterial(new Color(0.45f, 0.68f, 0.84f), 0.15f, 0.94f, 0.1f);
             leafMat = VisualFactory.CreateMaterial(new Color(0.32f, 0.64f, 0.24f), 0.10f, 0.35f, 0f);
             windMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.96f, 1.0f), 1.65f, 0.5f, 0f);
             moteMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.98f, 0.58f), 1.25f, 0.4f);
@@ -212,6 +215,47 @@ namespace Snake3D
         public void ShedBurst(Vector3 pos)
         {
             Burst(pos, shedMat, 48, 6.2f, 4.2f, 0.12f, 0.26f);
+        }
+
+        public void InjuryDrop(Vector3 pos)
+        {
+            if (!IsReady()) return;
+            Bit bit = bits[next];
+            next = (next + 1) % BurstPool;
+            if (bit == null || bit.t == null) return;
+            float gy = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
+            bit.isScent = true;
+            bit.isEnvenomed = false;
+            bit.velocity = new Vector3(Random.Range(-0.2f, 0.2f), 0.15f, Random.Range(-0.2f, 0.2f));
+            bit.gravity = 1.6f;
+            bit.maxLife = bit.life = 4.2f;
+            bit.size = 0.16f;
+            bit.r.sharedMaterial = bloodMat;
+            bit.t.position = new Vector3(pos.x, gy + 0.14f, pos.z);
+            bit.t.localScale = Vector3.one * bit.size;
+            bit.t.gameObject.SetActive(true);
+        }
+
+        public void EmitWetTrail(Vector3 pos, float dt)
+        {
+            if (!IsReady()) return;
+            wetTrailTimer -= dt;
+            if (wetTrailTimer > 0f) return;
+            wetTrailTimer = 0.16f;
+            Bit bit = bits[next];
+            next = (next + 1) % BurstPool;
+            if (bit == null || bit.t == null) return;
+            float gy = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
+            bit.isScent = false;
+            bit.isEnvenomed = false;
+            bit.velocity = new Vector3(Random.Range(-0.3f, 0.3f), 0.3f, Random.Range(-0.3f, 0.3f));
+            bit.gravity = 4.2f;
+            bit.maxLife = bit.life = 1.15f;
+            bit.size = 0.12f;
+            bit.r.sharedMaterial = wetDropMat;
+            bit.t.position = new Vector3(pos.x, gy + 0.10f, pos.z);
+            bit.t.localScale = new Vector3(0.16f, 0.04f, 0.16f);
+            bit.t.gameObject.SetActive(true);
         }
 
         public void EmitRain(Vector3 focusPos, float dt, float intensity)
@@ -480,7 +524,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, venomMat, rainMat, shedMat, leafMat, windMat, moteMat };
+            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, venomMat, rainMat, shedMat, bloodMat, wetDropMat, leafMat, windMat, moteMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }

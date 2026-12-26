@@ -92,10 +92,14 @@ namespace Snake3D
         {
             get { return strikeCooldown <= 0f ? 1f : Mathf.Clamp01(1f - strikeCdTimer / strikeCooldown); }
         }
-        public float CurrentCaptureBonus { get { return StrikeActive ? (strikeCaptureBonus + (DownhillMomentum ? 0.35f : 0f)) : 0f; } }
+        public float CurrentCaptureBonus { get { return StrikeActive ? (strikeCaptureBonus + (DownhillMomentum ? 0.35f : 0f) + (perchDropTimer > 0f ? 0.45f : 0f)) : 0f; } }
         public float DescentRate { get; private set; }
         public bool DownhillMomentum { get { return StrikeActive && DescentRate > 1.1f; } }
         public bool InAmbushCorridor { get; private set; }
+        public ArenaBuilder.SurfaceType CurrentSurface { get; private set; } = ArenaBuilder.SurfaceType.Normal;
+        public bool IsPerched { get; private set; }
+        public bool PerchDropReady { get { return perchDropTimer > 0f; } }
+        public bool JustPerchDropped { get; private set; }
         public int Length { get { return activeCount + 1; } }
 
         private const float HeadHeight = 0.46f;
@@ -136,6 +140,7 @@ namespace Snake3D
         private float strikeAnimTime;
         private float digestionGlow;
         private float prevHeadGroundY;
+        private float perchDropTimer;
         private Vector3 knockbackVel;
         private bool prevBoostInput;
         private bool exhausted;
@@ -200,6 +205,10 @@ namespace Snake3D
             digestionGlow = 0f;
             DescentRate = 0f;
             InAmbushCorridor = false;
+            CurrentSurface = ArenaBuilder.SurfaceType.Normal;
+            IsPerched = false;
+            JustPerchDropped = false;
+            perchDropTimer = 0f;
             prevHeadGroundY = 0f;
             Wetness = 0f;
             InvulnerableTimer = 0f;
@@ -387,6 +396,20 @@ namespace Snake3D
             }
         }
 
+        public void TogglePerch()
+        {
+            if (IsPerched)
+            {
+                IsPerched = false;
+                return;
+            }
+            if (IsConstricting || isSwallowing || arena == null) return;
+            float gy = arena.GetHeightAt(Head.position.x, Head.position.z);
+            float ny = arena.GetNormalAt(Head.position.x, Head.position.z).y;
+            if (gy > 2.4f && ny < 0.90f)
+                IsPerched = true;
+        }
+
         public float GetStealthDetectionMultiplier()
         {
             float baseMul = Mathf.Lerp(1.0f, 0.58f, StealthFactor);
@@ -436,7 +459,7 @@ namespace Snake3D
         }
 
         /// <summary>Bir kare ilerletir. Çarpışma veya açlık tükenmesinde false döner.</summary>
-        public bool Tick(float dt, float turnInput, bool boostInput, float rainIntensity = 0f, float heatMultiplier = 1f)
+        public bool Tick(float dt, float turnInput, bool boostInput, float rainIntensity = 0f, float heatMultiplier = 1f, string biomeKey = "forest")
         {
             clock += dt;
             strikeAnimTime += dt;
@@ -446,7 +469,9 @@ namespace Snake3D
             JustStruck = false;
             JustSwallowed = false;
             JustEscapedPrey = false;
+            JustPerchDropped = false;
             Starved = false;
+            if (perchDropTimer > 0f) perchDropTimer = Mathf.Max(0f, perchDropTimer - dt);
 
             if (isSwallowing)
             {
@@ -457,10 +482,37 @@ namespace Snake3D
                 return TickConstriction(dt, turnInput, boostInput, rainIntensity);
             }
 
+            if (IsPerched)
+            {
+                StealthFactor = 1f;
+                Boosting = false;
+                Hunger = Mathf.Max(0f, Hunger - hungerDrainPerSecond * 0.35f * GameSettings.Current.HungerDrainMult * dt);
+                Stamina = Mathf.Min(1f, Stamina + boostRegen * 1.35f * dt);
+                if (Hunger <= 0f) { Starved = true; return false; }
+                if (boostInput)
+                {
+                    IsPerched = false;
+                    perchDropTimer = 0.55f;
+                    strikeTimer = strikeDuration + 0.14f;
+                    strikeCdTimer = strikeCooldown;
+                    strikeAnimTime = 0f;
+                    JustStruck = true;
+                    JustPerchDropped = true;
+                }
+                else
+                {
+                    UpdateWetness(dt, rainIntensity);
+                    UpdateBody(dt);
+                    if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
+                    SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.08f, Wetness, SheddingProgress * 0.85f);
+                    return true;
+                }
+            }
+
             if (strikeCdTimer > 0f) strikeCdTimer = Mathf.Max(0f, strikeCdTimer - dt);
             if (strikeTimer > 0f) strikeTimer = Mathf.Max(0f, strikeTimer - dt);
 
-            float staminaDrainScale = Mathf.Pow(0.78f, PerkStaminaLevel);
+            float staminaDrainScale = Mathf.Pow(0.78f, PerkStaminaLevel) * GameSettings.Current.StaminaDrainMult;
             float staminaRegenScale = Mathf.Pow(1.25f, PerkStaminaLevel);
 
             if (ViperVisionActive)
@@ -496,8 +548,8 @@ namespace Snake3D
                 }
             }
 
-            // Açlık yavaşça azalır; atılma/boost ve sıcak hava dalgasında biraz daha hızlı tükenir.
-            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f) * Mathf.Max(0.8f, heatMultiplier);
+            // Açlık yavaşça azalır; atılma/boost, sıcak hava ve zorluk ön ayarına göre ölçeklenir.
+            float drain = hungerDrainPerSecond * (Boosting ? boostHungerMultiplier : 1f) * Mathf.Max(0.8f, heatMultiplier) * GameSettings.Current.HungerDrainMult;
             Hunger = Mathf.Max(0f, Hunger - drain * dt);
             if (Hunger <= 0f)
             {
@@ -505,9 +557,21 @@ namespace Snake3D
                 return false;
             }
 
+            CurrentSurface = arena != null ? arena.GetSurfaceType(Head.position, biomeKey, rainIntensity) : ArenaBuilder.SurfaceType.Normal;
+            float surfSpeedMul = 1f;
+            float surfTurnMul = 1f;
+            switch (CurrentSurface)
+            {
+                case ArenaBuilder.SurfaceType.Mud: surfSpeedMul = 0.84f; surfTurnMul = 0.78f; break;
+                case ArenaBuilder.SurfaceType.Sand: surfSpeedMul = 0.88f; surfTurnMul = 0.85f; break;
+                case ArenaBuilder.SurfaceType.Snow: surfSpeedMul = 0.86f; surfTurnMul = 0.72f; break;
+                case ArenaBuilder.SurfaceType.RockLedge: surfSpeedMul = DescentRate > 0.5f ? 1.14f : (DescentRate < -0.5f ? 0.82f : 0.96f); break;
+            }
+
             float speed = Mathf.Min(maxSpeed, baseSpeed + speedPerSegment * (activeCount - startSegments));
-            if (StrikeActive) speed *= strikeMultiplier * (DownhillMomentum ? 1.18f : 1f);
+            if (StrikeActive) speed *= strikeMultiplier * (DownhillMomentum ? 1.18f : 1f) * (perchDropTimer > 0f ? 1.55f : 1f);
             else if (Boosting) speed *= boostMultiplier;
+            speed *= surfSpeedMul;
             if (InWater && !StrikeActive) speed *= 1.18f; // Hızlı ve kıvrak yüzme hareketi
             if (frenzyActive) speed *= 1.10f;
             if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.22f; }
@@ -518,7 +582,7 @@ namespace Snake3D
             for (int i = 0; i < steps && alive; i++)
             {
                 SmoothedTurn = Mathf.Lerp(SmoothedTurn, turnInput, 1f - Mathf.Exp(-turnResponse * step));
-                heading += SmoothedTurn * turnSpeed * step;
+                heading += SmoothedTurn * (turnSpeed * surfTurnMul) * step;
                 Forward = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
                 Vector3 nextPos = Head.position + (Forward * speed + knockbackVel) * step;
                 if (knockbackVel.sqrMagnitude > 0.001f)

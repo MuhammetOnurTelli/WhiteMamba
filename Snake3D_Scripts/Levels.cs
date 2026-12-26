@@ -15,6 +15,7 @@ namespace Snake3D
         private const float WarmUp = 2f;
 
         public string CurrentBiomeName { get; private set; }
+        public string CurrentBiomeKey { get; private set; } = "forest";
         public int CurrentLevelNumber { get { return level + 1; } }
 
         private class Hazard
@@ -280,6 +281,7 @@ namespace Snake3D
         {
             var preset = Biomes[level % Biomes.Length];
             CurrentBiomeName = preset.name;
+            CurrentBiomeKey = preset.groundKey;
             arena.ApplyBiome(preset.groundKey, preset.groundTint, preset.borderAccent, preset.borderEmission, preset.emissiveGround);
             if (env != null) env.Apply(preset.atmosphere, instant);
             if (fx != null) fx.SetBiomeAtmosphere(preset.particleColor, preset.groundKey == "lava");

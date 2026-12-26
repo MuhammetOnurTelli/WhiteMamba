@@ -97,7 +97,7 @@ namespace Snake3D
             strikePulse = Mathf.Max(strikePulse, Mathf.Clamp01(pulse));
         }
 
-        public void Tick(float dt, bool boosting, bool striking = false, float viperVision = 0f)
+        public void Tick(float dt, bool boosting, bool striking = false, float viperVision = 0f, bool photoMode = false)
         {
             boostAmount = Mathf.Lerp(boostAmount, boosting ? 1f : 0f, 1f - Mathf.Exp(-8f * dt));
             strikePulse = Mathf.Lerp(strikePulse, striking ? 1f : 0f, 1f - Mathf.Exp(-14f * dt));
@@ -108,7 +108,8 @@ namespace Snake3D
 #if UNITY_RENDER_PIPELINE_UNIVERSAL || UNITY_6000_0_OR_NEWER
             if (vignette != null)
             {
-                float v = 0.18f + boostAmount * 0.12f + strikePulse * 0.10f + impactFlash * 0.08f + thermalAmount * 0.16f + crashFlash * 0.30f;
+                float photoVig = photoMode ? 0.22f : 0f;
+                float v = 0.18f + photoVig + boostAmount * 0.12f + strikePulse * 0.10f + impactFlash * 0.08f + thermalAmount * 0.16f + crashFlash * 0.30f;
                 vignette.intensity.Override(v);
                 Color baseCol = new Color(0.02f, 0.03f, 0.04f);
                 Color thermalCol = new Color(0.10f, 0.04f, 0.28f);
@@ -126,7 +127,7 @@ namespace Snake3D
             if (colorAdj != null)
             {
                 colorAdj.postExposure.Override(0.14f + boostAmount * 0.06f + impactFlash * 0.16f + thermalAmount * 0.22f - crashFlash * 0.12f);
-                colorAdj.colorFilter.Override(Color.Lerp(Color.white, new Color(0.32f, 0.44f, 0.96f), thermalAmount));
+                colorAdj.colorFilter.Override(Color.Lerp(Color.white, GameSettings.Current.GetWorldFilterColor(), thermalAmount));
             }
             if (wb != null)
             {

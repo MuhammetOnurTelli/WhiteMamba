@@ -213,5 +213,62 @@ namespace Snake3D
             return Input.GetKeyDown(KeyCode.U);
 #endif
         }
+
+        public static bool BroodTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.bKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.B);
+#endif
+        }
+
+        public static bool PerchTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.xKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.X);
+#endif
+        }
+
+        public static bool PhotoModePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && (kb.hKey.wasPressedThisFrame || kb.f2Key.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.H) || Input.GetKeyDown(KeyCode.F2);
+#endif
+        }
+
+        public static bool SettingsTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && (kb.gKey.wasPressedThisFrame || kb.f1Key.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.G) || Input.GetKeyDown(KeyCode.F1);
+#endif
+        }
+
+        public static float VerticalAxis()
+        {
+            float v = 0f;
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) v += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) v -= 1f;
+            }
+#else
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) v += 1f;
+            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) v -= 1f;
+#endif
+            return v;
+        }
     }
 }

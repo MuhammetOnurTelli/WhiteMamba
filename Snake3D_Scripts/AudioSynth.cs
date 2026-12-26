@@ -13,13 +13,15 @@ namespace Snake3D
         private const string MuteKey = "Snake3D.Muted";
 
         public bool Muted { get; private set; }
+        public string CurrentSubtitle { get; private set; } = string.Empty;
+        public float SubtitleTimer { get; private set; }
 
-        private AudioSource sfx, hum, ambient, rainSource;
+        private AudioSource sfx, hum, ambient, rainSource, waterCurrentSource;
         private AudioClip eat, bonus, swoosh, strikeClip, splashClip, alertClip, growlClip, playerHitClip, coilClip, swallowClip, thud, humClip, windClip;
         private AudioClip rainClip, tongueClip, venomClip, shedClip, howlClip, birdClip, cricketClip, heartbeatClip;
-        private AudioClip bossRoarClip, denPingClip, windEventClip;
+        private AudioClip bossRoarClip, denPingClip, windEventClip, waterCurrentClip, canopyRustleClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
-        private float lastTurn, swooshCooldown, alertCooldown, growlCooldown, coilCooldown;
+        private float lastTurn, swooshCooldown, alertCooldown, growlCooldown, coilCooldown, rustleCooldown;
         private float bioTimer = 5f, howlTimer = 22f, heartTimer = 0.8f;
 
         public void Init()
@@ -265,6 +267,25 @@ namespace Snake3D
                 return Mathf.Clamp((weLp * 0.85f + Tone(110f, t) * 0.22f) * env, -1f, 1f);
             });
 
+            // Nehir/göl su akıntısı döngüsü
+            float wcLp = 0f;
+            waterCurrentClip = LoadOrMake("Audio/water_current", "WaterCurrent", 2.0f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                wcLp += (w - wcLp) * 0.14f;
+                float ripple = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 1.4f * t);
+                return wcLp * ripple * 0.58f;
+            });
+
+            // Rüzgârda yaprak/çalı hışırtısı
+            float crLp = 0f;
+            canopyRustleClip = LoadOrMake("Audio/canopy", "CanopyRustle", 0.65f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                crLp += (w - crLp) * 0.32f;
+                return (w - crLp * 0.6f) * Mathf.Sin(Mathf.Clamp01(t / 0.65f) * Mathf.PI) * 0.32f;
+            });
+
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.playOnAwake = false;
 
@@ -288,6 +309,13 @@ namespace Snake3D
             rainSource.loop = true;
             rainSource.volume = 0f;
             rainSource.Play();
+
+            waterCurrentSource = gameObject.AddComponent<AudioSource>();
+            waterCurrentSource.playOnAwake = false;
+            waterCurrentSource.clip = waterCurrentClip;
+            waterCurrentSource.loop = true;
+            waterCurrentSource.volume = 0f;
+            waterCurrentSource.Play();
 
             Muted = PlayerPrefs.GetInt(MuteKey, 0) == 1;
             ApplyMute();
@@ -399,12 +427,45 @@ namespace Snake3D
             if (hum != null) hum.mute = Muted;
             if (ambient != null) ambient.mute = Muted;
             if (rainSource != null) rainSource.mute = Muted;
+            if (waterCurrentSource != null) waterCurrentSource.mute = Muted;
         }
 
-        public void TickAtmosphere(float dt, float rainIntensity, bool isNight, float predatorTension)
+        public void PushSubtitle(string text, Vector3 sourcePos, Vector3 listenerPos, Vector3 listenerFwd, float duration = 2.6f)
         {
+            if (string.IsNullOrEmpty(text)) return;
+            Vector3 d = sourcePos - listenerPos;
+            d.y = 0f;
+            string arrow = "▲";
+            if (d.sqrMagnitude > 4f)
+            {
+                float ang = Vector3.SignedAngle(listenerFwd, d.normalized, Vector3.up);
+                if (ang < -28f) arrow = "◀";
+                else if (ang > 28f) arrow = "▶";
+            }
+            CurrentSubtitle = arrow + "  " + text;
+            SubtitleTimer = duration;
+        }
+
+        public void PushSubtitlePlain(string text, float duration = 2.6f)
+        {
+            CurrentSubtitle = text;
+            SubtitleTimer = duration;
+        }
+
+        public void TickAtmosphere(float dt, float rainIntensity, bool isNight, float predatorTension, float waterNear = 0f, float windStrength = 0f)
+        {
+            if (SubtitleTimer > 0f) SubtitleTimer = Mathf.Max(0f, SubtitleTimer - dt);
+            if (rustleCooldown > 0f) rustleCooldown -= dt;
             if (rainSource != null)
                 rainSource.volume = Mathf.MoveTowards(rainSource.volume, Mathf.Clamp01(rainIntensity) * 0.34f, dt * 0.45f);
+            if (waterCurrentSource != null)
+                waterCurrentSource.volume = Mathf.MoveTowards(waterCurrentSource.volume, Mathf.Clamp01(waterNear) * 0.28f, dt * 0.6f);
+            if (windStrength > 0.35f && rustleCooldown <= 0f && sfx != null && canopyRustleClip != null)
+            {
+                rustleCooldown = 2.8f;
+                sfx.pitch = Random.Range(0.90f, 1.12f);
+                sfx.PlayOneShot(canopyRustleClip, 0.28f * windStrength);
+            }
             if (sfx == null) return;
 
             bioTimer -= dt;

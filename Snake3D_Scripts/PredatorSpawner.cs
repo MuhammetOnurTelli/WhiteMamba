@@ -34,7 +34,9 @@ namespace Snake3D
         public string LastEcoBanner { get; private set; }
         public float LastEcoBannerTimer { get; private set; }
         public float NearestThreatTension { get; private set; }
+        public float PackMorale { get; private set; } = 1f;
 
+        private float moraleTimer;
         private ArenaBuilder arena;
         private SnakeController snake;
         private PreySpawner preySpawner;
@@ -173,6 +175,8 @@ namespace Snake3D
             LastEcoBanner = string.Empty;
             LastEcoBannerTimer = 0f;
             ecoBannerCooldown = 0f;
+            PackMorale = 1f;
+            moraleTimer = 0f;
             refillTimer = 2.5f;
 
             // İlk birkaç saniye nefes payı tanı; ilk 3 yırtıcı güvenli uzaklıkta başlar.
@@ -187,11 +191,20 @@ namespace Snake3D
             bool playerWeak = false,
             bool playerConstricting = false,
             float stealthDetectMult = 1f,
-            float thermalAmount = 0f)
+            float thermalAmount = 0f,
+            Vector3 contestCarcassPos = default(Vector3),
+            bool hasContestCarcass = false,
+            float diffSpeedMult = 1f,
+            Action<Vector3> onInjuryDrop = null)
         {
             hitEvent = default(HitEvent);
             UrgentThreatLabel = string.Empty;
             NearestThreatTension = 0f;
+            if (moraleTimer > 0f)
+            {
+                moraleTimer -= dt;
+                if (moraleTimer <= 0f) PackMorale = 1f;
+            }
             if (LastEcoBannerTimer > 0f) LastEcoBannerTimer = Mathf.Max(0f, LastEcoBannerTimer - dt);
             if (ecoBannerCooldown > 0f) ecoBannerCooldown = Mathf.Max(0f, ecoBannerCooldown - dt);
             if (snake == null || snake.Head == null || arena == null) return;
@@ -233,6 +246,12 @@ namespace Snake3D
                             nearestBear = other;
                         }
                     }
+                    // Üçlü ekoloji çatışması: Ayı çok yaklaşan rakip yırtıcıyı yaralar!
+                    if (nearestBear != null && bestBearSq < 14f * 14f && !p.IsWounded)
+                    {
+                        p.ApplyInjury(14f);
+                        OnEcoEvent("AYI RAKİP YIRTICIYI YARALADI!", p.Position);
+                    }
                 }
 
                 float aggroMult = EcologyRules.GetPlayerAggroMultiplier(
@@ -242,7 +261,7 @@ namespace Snake3D
                     snake.Stamina,
                     playerConstricting);
                 p.SetThermalHighlight(thermalAmount);
-                p.Tick(dt, headPos, aggroMult, nearestBear, preySpawner, OnEcoEvent, stealthDetectMult);
+                p.Tick(dt, headPos, aggroMult, nearestBear, preySpawner, OnEcoEvent, stealthDetectMult, PackMorale, contestCarcassPos, hasContestCarcass, diffSpeedMult, onInjuryDrop);
 
                 Vector3 diff = headPos - p.Position;
                 diff.y = 0f;
@@ -273,7 +292,14 @@ namespace Snake3D
 
                     if (snake.StrikeActive && p.Spec.counterStrikeable && headOn)
                     {
-                        // Karşı Hamle (Counter-Strike): atılma sırasında kurt veya pumayı sersemlet ve püskürt!
+                        // Karşı Hamle (Counter-Strike): atılma sırasında kurt veya pumayı sersemlet ve yarala!
+                        p.ApplyInjury(16f);
+                        if (p.Archetype == PredatorArchetype.Wolf && p.IsAlpha)
+                        {
+                            PackMorale = 0.25f;
+                            moraleTimer = 14f;
+                            OnEcoEvent("KURT ALFASI GERİ PÜSKÜRTÜLDÜ — SÜRÜ MORALİ BOZULDU!", p.Position);
+                        }
                         p.StunAndRetreat(-dirToPlayer, 5.0f);
                         hitEvent = new HitEvent
                         {
@@ -335,12 +361,22 @@ namespace Snake3D
                     Vector3 pos;
                     if (TryFindSpawnPos(pool[i].Archetype == PredatorArchetype.Bear, out pos))
                     {
+                        bool makeAlpha = pool[i].Archetype == PredatorArchetype.Wolf && !HasActiveAlphaWolf();
+                        pool[i].SetAlpha(makeAlpha);
                         pool[i].Activate(arena, pos, flankSign);
                         activeList.Add(pool[i]);
                     }
                     return;
                 }
             }
+        }
+
+        private bool HasActiveAlphaWolf()
+        {
+            for (int i = 0; i < activeList.Count; i++)
+                if (activeList[i].Active && activeList[i].Archetype == PredatorArchetype.Wolf && activeList[i].IsAlpha)
+                    return true;
+            return false;
         }
 
         private bool TryFindSpawnPos(bool preferRidges, out Vector3 result)

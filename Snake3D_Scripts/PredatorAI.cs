@@ -42,12 +42,14 @@ namespace Snake3D
     /// </summary>
     public class PredatorAI : MonoBehaviour
     {
-        public enum State { Patrol, Stalk, Telegraph, Pounce, Retreat, HuntPrey, FeedGuard, Yield }
+        public enum State { Patrol, Stalk, Telegraph, Pounce, Retreat, HuntPrey, FeedGuard, Yield, ContestCarcass }
 
         public PredatorArchetype Archetype { get; private set; }
         public PredatorSpec Spec { get; private set; }
         public State CurrentState { get; private set; }
         public bool Active { get; private set; }
+        public bool IsAlpha { get; private set; }
+        public bool IsWounded { get; private set; }
         public bool IsDangerous { get { return CurrentState == State.Telegraph || CurrentState == State.Pounce; } }
         public Vector3 Position { get { return transform.position; } }
         public Vector3 Forward { get { return transform.forward; } }
@@ -75,6 +77,8 @@ namespace Snake3D
         private PreyAI huntedPrey;
         private Vector3 yieldFromPos;
         private float thermalLevel;
+        private float woundedTimer;
+        private float woundDropTimer;
         private bool built;
 
         private Action<Vector3> onDust;
@@ -255,6 +259,9 @@ namespace Snake3D
             stealCheckTimer = 0.6f;
             huntedPrey = null;
             yieldFromPos = Vector3.zero;
+            IsWounded = false;
+            woundedTimer = 0f;
+            woundDropTimer = 0f;
             visualRoot.localPosition = Vector3.zero;
             visualRoot.localRotation = Quaternion.identity;
             PickPatrolTarget();
@@ -271,12 +278,26 @@ namespace Snake3D
             gameObject.SetActive(false);
         }
 
+        public void SetAlpha(bool alpha)
+        {
+            IsAlpha = alpha;
+            if (visualRoot != null)
+                visualRoot.localScale = alpha ? Vector3.one * 1.20f : Vector3.one;
+        }
+
+        public void ApplyInjury(float duration = 16f)
+        {
+            IsWounded = true;
+            woundedTimer = duration;
+            woundDropTimer = 0f;
+        }
+
         public void SetThermalHighlight(float amount)
         {
             float t = Mathf.Clamp01(amount);
             if (Mathf.Abs(t - thermalLevel) < 0.02f) return;
             thermalLevel = t;
-            Color heat = new Color(1.0f, 0.12f, 0.05f) * 2.75f;
+            Color heat = GameSettings.Current.GetPredatorThermalColor();
             Material[] list = { mainMat, accentMat };
             for (int i = 0; i < list.Length; i++)
             {
@@ -314,11 +335,27 @@ namespace Snake3D
             PredatorAI nearbyBear = null,
             PreySpawner preySpawner = null,
             Action<string, Vector3> onEcoEvent = null,
-            float stealthDetectMult = 1f)
+            float stealthDetectMult = 1f,
+            float packMorale = 1f,
+            Vector3 contestCarcassPos = default(Vector3),
+            bool hasContestCarcass = false,
+            float diffSpeedMult = 1f,
+            Action<Vector3> onInjuryDrop = null)
         {
             if (!Active) return;
             clock += dt;
             if (cooldownTimer > 0f) cooldownTimer = Mathf.Max(0f, cooldownTimer - dt);
+            if (IsWounded)
+            {
+                woundedTimer -= dt;
+                woundDropTimer -= dt;
+                if (woundDropTimer <= 0f && onInjuryDrop != null)
+                {
+                    woundDropTimer = 0.65f;
+                    onInjuryDrop(transform.position);
+                }
+                if (woundedTimer <= 0f) IsWounded = false;
+            }
 
             Vector3 toSnake = snakePos - transform.position;
             toSnake.y = 0f;
@@ -372,6 +409,14 @@ namespace Snake3D
                             stateTimer = 0f;
                             break;
                         }
+                    }
+
+                    // Taze leş için çoklu tür çatışması / yarış (Wolf / Cougar)
+                    if (Archetype != PredatorArchetype.Bear && hasContestCarcass && (contestCarcassPos - transform.position).sqrMagnitude < 42f * 42f)
+                    {
+                        CurrentState = State.ContestCarcass;
+                        stateTimer = 5.5f;
+                        break;
                     }
 
                     // Kurt ve Puma çevredeki küçük/orta avları aktif olarak avlar; Ayı küçük avları görmezden gelir.
@@ -437,6 +482,22 @@ namespace Snake3D
                         CurrentState = State.Patrol;
                         PickPatrolTarget();
                     }
+                    break;
+
+                case State.ContestCarcass:
+                    stateTimer -= dt;
+                    if (!hasContestCarcass || stateTimer <= 0f)
+                    {
+                        CurrentState = State.Patrol;
+                        PickPatrolTarget();
+                        break;
+                    }
+                    Vector3 toCarcass = contestCarcassPos - transform.position;
+                    toCarcass.y = 0f;
+                    float dc = toCarcass.magnitude;
+                    desiredDir = dc > 0.01f ? toCarcass / dc : moveDir;
+                    speed = dc > 3.5f ? Spec.stalkSpeed : 0.4f;
+                    if (dist < 10f && packMorale >= 0.5f) CurrentState = State.Stalk;
                     break;
 
                 case State.Yield:
@@ -549,6 +610,19 @@ namespace Snake3D
             if (desiredDir.sqrMagnitude > 0.0001f) desiredDir.Normalize();
             else desiredDir = moveDir;
 
+            // Sürü morali bozuksa (alfa püskürtüldüyse) diğer kurtlar tereddüt eder veya kaçar.
+            if (Archetype == PredatorArchetype.Wolf && !IsAlpha && packMorale < 0.5f)
+            {
+                speed *= 0.78f;
+                if (dist < 18f && CurrentState != State.Retreat && CurrentState != State.Yield)
+                {
+                    CurrentState = State.Retreat;
+                    stateTimer = 2.4f;
+                }
+            }
+            if (IsWounded) speed *= 0.65f;
+            speed *= Mathf.Clamp(diffSpeedMult, 0.7f, 1.35f);
+
             float turnDelta = Vector3.SignedAngle(moveDir, desiredDir, Vector3.up);
             float turnMul = CurrentState == State.Pounce ? 0.35f : 1f;
             moveDir = Vector3.Slerp(moveDir, desiredDir, 1f - Mathf.Exp(-Spec.turnRate * turnMul * dt)).normalized;
@@ -641,8 +715,9 @@ namespace Snake3D
                 bodyY = Mathf.Abs(Mathf.Sin(clock * strideFreq)) * 0.08f;
             }
 
+            float limp = IsWounded ? Mathf.Sin(clock * 7f) * 11f : 0f;
             visualRoot.localPosition = Vector3.Lerp(visualRoot.localPosition, new Vector3(0f, bodyY, 0f), 1f - Mathf.Exp(-10f * dt));
-            visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(bodyPitch, 0f, bankAngle), 1f - Mathf.Exp(-10f * dt));
+            visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(bodyPitch, 0f, bankAngle + limp), 1f - Mathf.Exp(-10f * dt));
 
             if (dangerRing != null)
             {

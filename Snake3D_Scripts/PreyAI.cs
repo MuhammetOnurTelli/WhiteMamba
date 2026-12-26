@@ -52,6 +52,7 @@ namespace Snake3D
         public bool IsDowned { get; private set; }
         public bool IsEnvenomed { get; private set; }
         public bool IsSleeping { get; private set; }
+        public bool IsWounded { get; private set; }
         public float VenomProgress { get { return venomProgress; } }
         public bool IsEscapeImmune { get { return escapeImmunityTimer > 0f; } }
         public bool CanBeHuntedByPredator { get { return Alive && !IsGrappled && !IsSwallowing && !IsDowned; } }
@@ -83,6 +84,8 @@ namespace Snake3D
         private float venomProgress;
         private float venomRate;
         private float venomScentTimer;
+        private float woundedTimer;
+        private float woundDropTimer;
         private float thermalLevel;
         private Color originalHaloColor;
         private Vector3 tumbleVelocity;
@@ -99,6 +102,7 @@ namespace Snake3D
         private Action<Vector3> onLeafBurst;
         private Action<Vector3> onWaterRipple;
         private Action<Vector3> onVenomScent;
+        private Action<Vector3> onInjuryDrop;
         private float rippleTimer;
 
         private bool built;
@@ -113,7 +117,8 @@ namespace Snake3D
             Action alertCallback = null,
             Action<Vector3> leafCallback = null,
             Action<Vector3> waterRippleCallback = null,
-            Action<Vector3> venomScentCallback = null)
+            Action<Vector3> venomScentCallback = null,
+            Action<Vector3> injuryDropCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
@@ -123,6 +128,7 @@ namespace Snake3D
             onLeafBurst = leafCallback;
             onWaterRipple = waterRippleCallback;
             onVenomScent = venomScentCallback;
+            onInjuryDrop = injuryDropCallback;
 
             if (built) return;
             built = true;
@@ -341,6 +347,9 @@ namespace Snake3D
             IsDowned = false;
             IsEnvenomed = false;
             IsSleeping = false;
+            IsWounded = false;
+            woundedTimer = 0f;
+            woundDropTimer = 0f;
             migrationTimer = 0f;
             venomProgress = 0f;
             venomRate = 0f;
@@ -386,6 +395,9 @@ namespace Snake3D
             IsDowned = false;
             IsEnvenomed = false;
             IsSleeping = false;
+            IsWounded = false;
+            woundedTimer = 0f;
+            woundDropTimer = 0f;
             migrationTimer = 0f;
             venomProgress = 0f;
             venomRate = 0f;
@@ -414,6 +426,9 @@ namespace Snake3D
         public void ReleaseFromGrapple(Vector3 escapeDir)
         {
             IsGrappled = false;
+            IsWounded = true;
+            woundedTimer = 16f;
+            woundDropTimer = 0f;
             escapeImmunityTimer = 1.6f;
             startleTimer = 0.28f;
             escapeDir.y = 0f;
@@ -495,7 +510,7 @@ namespace Snake3D
             if (Mathf.Abs(t - thermalLevel) < 0.02f) return;
             thermalLevel = t;
             bool coldBlooded = Archetype == PreyArchetype.RiverFrog;
-            Color warm = coldBlooded ? new Color(0.28f, 0.72f, 1.0f) * 0.9f : new Color(1.0f, 0.44f, 0.08f) * 2.35f;
+            Color warm = coldBlooded ? new Color(0.28f, 0.72f, 1.0f) * 0.9f : GameSettings.Current.GetPreyThermalColor();
 
             ApplyThermalToMat(mainMat, warm, t, Spec.isGolden ? Spec.primaryColor * 0.55f : Color.black);
             ApplyThermalToMat(accentMat, warm * 1.1f, t, Spec.isGolden ? Spec.accentColor * 0.95f : Color.black);
@@ -531,6 +546,17 @@ namespace Snake3D
             bool snakeInWater = false)
         {
             if (escapeImmunityTimer > 0f) escapeImmunityTimer = Mathf.Max(0f, escapeImmunityTimer - dt);
+            if (IsWounded)
+            {
+                woundedTimer -= dt;
+                woundDropTimer -= dt;
+                if (woundDropTimer <= 0f && onInjuryDrop != null)
+                {
+                    woundDropTimer = 0.55f;
+                    onInjuryDrop(transform.position);
+                }
+                if (woundedTimer <= 0f) IsWounded = false;
+            }
 
             if (IsSwallowing)
             {
@@ -734,6 +760,8 @@ namespace Snake3D
                 }
                 if (IsEnvenomed)
                     speed *= Mathf.Lerp(1.0f, 0.35f, venomProgress);
+                if (IsWounded)
+                    speed *= 0.62f;
             }
             else
             {
@@ -897,13 +925,14 @@ namespace Snake3D
                     : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f)));
             visualRoot.localPosition = new Vector3(0f, hop, 0f);
 
-            // Gövde eğimi (kurbağa/tavşan sıçrama, geyik dörtnala, domuz saldırı eğimi) + panik yatışı
+            // Gövde eğimi (kurbağa/tavşan sıçrama, geyik dörtnala, domuz saldırı eğimi) + panik yatışı + topallama
+            float limpTilt = IsWounded ? Mathf.Sin(clock * 7.5f) * 14f : 0f;
             float gaitPitch = Archetype == PreyArchetype.RiverFrog
                 ? Mathf.Cos(clock * (urgent ? 8.2f : 2.8f)) * (urgent ? 22f : 9f)
                 : (Archetype == PreyArchetype.Rabbit
                     ? Mathf.Cos(clock * (urgent ? 10.5f : 3.5f)) * (urgent ? 14f : 5f)
                     : (state == Behavior.Charge ? 12f : (urgent ? Mathf.Sin(clock * strideFreq) * 6f + 4f : 0f)));
-            visualRoot.localRotation = Quaternion.Euler(gaitPitch, 0f, bankAngle);
+            visualRoot.localRotation = Quaternion.Euler(gaitPitch, 0f, bankAngle + limpTilt);
 
             if (tail != null && Archetype == PreyArchetype.Deer)
                 tail.localRotation = Quaternion.Euler(0f, Mathf.Sin(clock * 8f) * 18f, 0f);
