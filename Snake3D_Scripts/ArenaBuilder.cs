@@ -23,6 +23,7 @@ namespace Snake3D
         private readonly List<Mesh> meshes = new List<Mesh>();
         private readonly List<Texture2D> createdTextures = new List<Texture2D>();
         private readonly Dictionary<string, Material> terrainMatCache = new Dictionary<string, Material>();
+        private readonly Dictionary<string, Texture2D> waterTexCache = new Dictionary<string, Texture2D>();
 
         private TerrainChunkManager chunkManager;
         private Material rockMat, boulderMat, cairnStoneMat;
@@ -75,19 +76,37 @@ namespace Snake3D
 
         private void BuildWaterPlane()
         {
-            // Seamless 128x128 prosedürel dalga normal haritası (su yüzeyinde canlı ışıltı).
+            // Sabit kıyı köpüğü + derinlik haritası (_BaseMap 1x1) ve kayan dalga normal haritası (_DetailNormalMap 105x105).
+            var waterFoam = GetOrCreateWaterTex("forest");
             var waterNormal = BakeWaterNormalMap(128);
             createdTextures.Add(waterNormal);
-            if (waterMat != null && waterMat.HasProperty("_BumpMap"))
+
+            if (waterMat != null)
             {
-                waterMat.SetTexture("_BumpMap", waterNormal);
-                waterMat.SetTextureScale("_BumpMap", new Vector2(90f, 90f));
-                if (waterMat.HasProperty("_BumpScale")) waterMat.SetFloat("_BumpScale", 0.35f);
-                waterMat.EnableKeyword("_NORMALMAP");
+                if (waterMat.HasProperty("_BaseMap"))
+                {
+                    waterMat.SetTexture("_BaseMap", waterFoam);
+                    waterMat.SetTextureScale("_BaseMap", Vector2.one);
+                }
+                if (waterMat.HasProperty("_MainTex"))
+                {
+                    waterMat.SetTexture("_MainTex", waterFoam);
+                    waterMat.SetTextureScale("_MainTex", Vector2.one);
+                }
+                if (waterMat.HasProperty("_BaseColor")) waterMat.SetColor("_BaseColor", Color.white);
+                if (waterMat.HasProperty("_Smoothness")) waterMat.SetFloat("_Smoothness", 0.96f);
+                if (waterMat.HasProperty("_Metallic")) waterMat.SetFloat("_Metallic", 0.36f);
+                if (waterMat.HasProperty("_DetailNormalMap"))
+                {
+                    waterMat.EnableKeyword("_DETAIL_MULX2");
+                    waterMat.SetTexture("_DetailNormalMap", waterNormal);
+                    waterMat.SetTextureScale("_DetailAlbedoMap", new Vector2(105f, 105f));
+                    if (waterMat.HasProperty("_DetailNormalMapScale")) waterMat.SetFloat("_DetailNormalMapScale", 0.45f);
+                }
             }
 
             float size = Field.TotalHalfSize * 1.98f;
-            var mesh = VisualFactory.CreateTiledPlaneMesh("WaterSurfaceMesh", size, 28, 22f);
+            var mesh = VisualFactory.CreateTiledPlaneMesh("WaterSurfaceMesh", size, 28, size);
             meshes.Add(mesh);
             var waterGo = new GameObject("WaterPlane");
             waterGo.transform.SetParent(transform, false);
@@ -97,6 +116,16 @@ namespace Snake3D
             wr.sharedMaterial = waterMat;
             wr.shadowCastingMode = ShadowCastingMode.Off;
             wr.receiveShadows = true;
+        }
+
+        private Texture2D GetOrCreateWaterTex(string biomeKey)
+        {
+            Texture2D tex;
+            if (waterTexCache.TryGetValue(biomeKey, out tex)) return tex;
+            tex = Field.BakeWaterDepthAndFoamTexture(384, biomeKey);
+            waterTexCache[biomeKey] = tex;
+            createdTextures.Add(tex);
+            return tex;
         }
 
         private static Texture2D BakeWaterNormalMap(int size)
@@ -168,10 +197,10 @@ namespace Snake3D
         public void Tick(Vector3 focusPos)
         {
             if (chunkManager != null) chunkManager.Tick(focusPos);
-            if (waterMat != null && waterMat.HasProperty("_BumpMap"))
+            if (waterMat != null && waterMat.HasProperty("_DetailAlbedoMap"))
             {
-                waterScroll += Time.deltaTime * 0.045f;
-                waterMat.SetTextureOffset("_BumpMap", new Vector2(waterScroll, waterScroll * 0.63f));
+                waterScroll += Time.deltaTime * 0.055f;
+                waterMat.SetTextureOffset("_DetailAlbedoMap", new Vector2(waterScroll, waterScroll * 0.63f));
             }
         }
 
@@ -241,19 +270,19 @@ namespace Snake3D
 
             if (waterMat != null)
             {
-                Color wc = biomeKey == "ice" ? new Color(0.55f, 0.78f, 0.90f)
-                         : biomeKey == "lava" ? new Color(0.95f, 0.28f, 0.06f)
-                         : biomeKey == "desert" ? new Color(0.24f, 0.48f, 0.44f)
-                         : new Color(0.11f, 0.39f, 0.48f);
-                if (waterMat.HasProperty("_BaseColor")) waterMat.SetColor("_BaseColor", wc);
+                var wt = GetOrCreateWaterTex(biomeKey);
+                if (waterMat.HasProperty("_BaseMap")) waterMat.SetTexture("_BaseMap", wt);
+                if (waterMat.HasProperty("_MainTex")) waterMat.SetTexture("_MainTex", wt);
+                if (waterMat.HasProperty("_BaseColor")) waterMat.SetColor("_BaseColor", Color.white);
                 if (biomeKey == "lava")
                 {
                     waterMat.EnableKeyword("_EMISSION");
-                    waterMat.SetColor("_EmissionColor", wc * 1.8f);
+                    waterMat.SetColor("_EmissionColor", new Color(1f, 0.36f, 0.08f) * 1.45f);
                 }
                 else
                 {
                     waterMat.DisableKeyword("_EMISSION");
+                    if (waterMat.HasProperty("_EmissionColor")) waterMat.SetColor("_EmissionColor", Color.black);
                 }
             }
             if (pineMat != null)

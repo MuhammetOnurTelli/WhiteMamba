@@ -62,6 +62,7 @@ namespace Snake3D
 
         private ArenaBuilder arena;
         private GameObject headModelPrefab;
+        private Transform headVisual;
         private SnakeBodyMesh bodyMesh;
         private SnakeHeadMesh headMesh;
 
@@ -83,6 +84,8 @@ namespace Snake3D
         private float targetMouthOpen;
         private float strikeTimer;
         private float strikeCdTimer;
+        private float strikeAnimTime;
+        private float digestionGlow;
         private bool prevBoostInput;
         private bool exhausted;
 
@@ -117,6 +120,7 @@ namespace Snake3D
             Head.SetParent(transform, false);
             var visual = new GameObject("Visual").transform;
             visual.SetParent(Head, false);
+            headVisual = visual;
 
             if (headModelPrefab != null)
             {
@@ -141,6 +145,8 @@ namespace Snake3D
             JustStruck = false;
             strikeTimer = 0f;
             strikeCdTimer = 0f;
+            strikeAnimTime = 1f;
+            digestionGlow = 0f;
             prevBoostInput = false;
             bonusBoostTime = 0f;
             clock = 0f;
@@ -191,6 +197,7 @@ namespace Snake3D
         {
             waves[nextWave] = clock;
             nextWave = (nextWave + 1) % waves.Length;
+            digestionGlow = 1f;
         }
 
         public void GiveBonusBoost(float seconds)
@@ -231,10 +238,26 @@ namespace Snake3D
                 targetMouthOpen = 0f;
         }
 
+        /// <summary>Başlangıç ve bekleme ekranında canlı nefes, kıvrım ve dil hareketi.</summary>
+        public void TickIdle(float dt)
+        {
+            clock += dt;
+            if (headVisual != null)
+            {
+                headVisual.localPosition = new Vector3(Mathf.Sin(clock * 1.4f) * 0.05f, Mathf.Sin(clock * 2.2f) * 0.04f, 0f);
+                headVisual.localRotation = Quaternion.Euler(Mathf.Sin(clock * 2.0f) * 3.5f, Mathf.Sin(clock * 1.1f) * 6f, 0f);
+            }
+            UpdateBody(dt);
+            if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, 0.06f + Mathf.Sin(clock * 2.2f) * 0.04f);
+        }
+
         /// <summary>Bir kare ilerletir. Çarpışma veya açlık tükenmesinde false döner.</summary>
         public bool Tick(float dt, float turnInput, bool boostInput)
         {
             clock += dt;
+            strikeAnimTime += dt;
+            digestionGlow = Mathf.MoveTowards(digestionGlow, 0f, dt * 1.4f);
             JustStruck = false;
             Starved = false;
 
@@ -248,6 +271,7 @@ namespace Snake3D
             {
                 strikeTimer = strikeDuration;
                 strikeCdTimer = strikeCooldown;
+                strikeAnimTime = 0f;
                 Stamina = Mathf.Max(0f, Stamina - strikeStaminaCost);
                 JustStruck = true;
             }
@@ -316,8 +340,42 @@ namespace Snake3D
             Head.rotation = Quaternion.Slerp(Head.rotation, slopeRot, 1f - Mathf.Exp(-14f * dt));
 
             UpdateBody(dt);
+            AnimateHeadStrikeVisual();
             if (headMesh != null) headMesh.UpdateAnimations(clock, dt, targetMouthOpen);
+
+            float skinPulse = digestionGlow * 0.85f + (StrikeActive ? 0.65f : (frenzyActive ? 0.35f : (Boosting ? 0.22f : 0f)));
+            SnakeSkin.UpdateDynamicPulse(skinMat, skinIndex, skinPulse);
             return alive;
+        }
+
+        // 3 aşamalı görsel atılma animasyonu: Geri çekilme (anticipation) -> Öne hamle (lunge) -> Toparlanma
+        private void AnimateHeadStrikeVisual()
+        {
+            if (headVisual == null) return;
+            float zOff = 0f, yOff = 0f, pitch = 0f;
+            if (strikeAnimTime < 0.055f)
+            {
+                float t = strikeAnimTime / 0.055f;
+                zOff = -0.18f * t;
+                yOff = 0.08f * t;
+                pitch = -12f * t;
+            }
+            else if (strikeAnimTime < 0.28f)
+            {
+                float t = (strikeAnimTime - 0.055f) / 0.225f;
+                zOff = Mathf.Lerp(-0.18f, 0.36f, Mathf.Sin(t * Mathf.PI * 0.5f));
+                yOff = Mathf.Lerp(0.08f, 0.04f, t);
+                pitch = Mathf.Lerp(-12f, 6f, t);
+            }
+            else if (strikeAnimTime < 0.44f)
+            {
+                float t = (strikeAnimTime - 0.28f) / 0.16f;
+                zOff = Mathf.Lerp(0.36f, 0f, t);
+                yOff = Mathf.Lerp(0.04f, 0f, t);
+                pitch = Mathf.Lerp(6f, 0f, t);
+            }
+            headVisual.localPosition = new Vector3(0f, yOff, zOff);
+            headVisual.localRotation = Quaternion.Euler(pitch, 0f, 0f);
         }
 
         private void RecordPath()

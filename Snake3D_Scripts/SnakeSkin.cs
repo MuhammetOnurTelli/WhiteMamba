@@ -84,6 +84,30 @@ namespace Snake3D
             }
         }
 
+        /// <summary>Boost, av çılgınlığı ve sindirim nabzı sırasında hafif deri altı parlaklığı (subsurface-like glow).</summary>
+        public static void UpdateDynamicPulse(Material mat, int index, float glowIntensity)
+        {
+            if (mat == null || !mat.HasProperty("_EmissionColor")) return;
+            var p = Presets[Mathf.Abs(index) % Presets.Length];
+            Color pulseColor = p.baseTint.r > 1.2f && p.baseTint.g > 1.2f
+                ? new Color(0.75f, 0.92f, 0.88f)
+                : new Color(0.45f, 0.95f, 0.55f);
+            if (index == 2) pulseColor = new Color(1.0f, 0.78f, 0.22f);
+            else if (index == 3) pulseColor = new Color(0.72f, 0.28f, 0.42f);
+
+            Color finalEmis = p.subtleEmission + pulseColor * Mathf.Clamp01(glowIntensity) * 0.45f;
+            if (finalEmis.maxColorComponent > 0.001f)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", finalEmis);
+            }
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", Color.black);
+            }
+        }
+
         public static Material CreateSnakeMaterial(out Texture2D[] createdFallbacks)
         {
             createdFallbacks = null;

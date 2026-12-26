@@ -44,6 +44,7 @@ namespace Snake3D
         public PreyArchetype Archetype { get; private set; }
         public PreySpec Spec { get; private set; }
         public bool Alive { get; private set; }
+        public bool Dying { get { return tumbleTimer > 0f; } }
         public Vector3 Position { get { return transform.position; } }
         public Vector3 Forward { get { return transform.forward; } }
 
@@ -61,24 +62,38 @@ namespace Snake3D
         private float dustTimer;
         private float scentTimer;
         private float startleTimer;
+        private float tumbleTimer;
+        private Vector3 tumbleVelocity;
+        private float bankAngle;
         private bool wasAlerted;
+        private Animator externalAnimator;
+        private bool hasAnimSpeed, hasAnimFlee, hasAnimCharge, hasAnimStartle, hasAnimHit;
         private float lifetime;
         private float age;
         private float zigSign = 1f;
         private Action<Vector3> onDust;
         private Action<Vector3, bool> onScent;
         private Action onAlert;
+        private Action<Vector3> onLeafBurst;
 
         private bool built;
         private Material mainMat, accentMat, darkMat, haloMat;
 
-        public void BuildVisual(PreyArchetype archetype, PreySpec spec, GameObject customPrefab, Action<Vector3> dustCallback, Action<Vector3, bool> scentCallback = null, Action alertCallback = null)
+        public void BuildVisual(
+            PreyArchetype archetype,
+            PreySpec spec,
+            GameObject customPrefab,
+            Action<Vector3> dustCallback,
+            Action<Vector3, bool> scentCallback = null,
+            Action alertCallback = null,
+            Action<Vector3> leafCallback = null)
         {
             Archetype = archetype;
             Spec = spec;
             onDust = dustCallback;
             onScent = scentCallback;
             onAlert = alertCallback;
+            onLeafBurst = leafCallback;
 
             if (built) return;
             built = true;
@@ -105,7 +120,12 @@ namespace Snake3D
                 ? VisualFactory.InstantiateNormalizedModel(null, visualRoot, spec.scale * 1.45f, true, spec.isGolden ? mainMat : null, customPrefab)
                 : null;
 
-            if (custom == null)
+            if (custom != null)
+            {
+                externalAnimator = custom.GetComponentInChildren<Animator>(true);
+                CacheAnimatorParams();
+            }
+            else
             {
                 switch (archetype)
                 {
@@ -256,7 +276,11 @@ namespace Snake3D
             dustTimer = 0f;
             scentTimer = 0f;
             startleTimer = 0f;
+            tumbleTimer = 0f;
+            bankAngle = 0f;
             wasAlerted = false;
+            visualRoot.localRotation = Quaternion.identity;
+            visualRoot.localScale = Vector3.one;
             zigSign = UnityEngine.Random.value < 0.5f ? -1f : 1f;
             PickWanderTarget();
             Alive = true;
@@ -266,15 +290,48 @@ namespace Snake3D
             if (beacon != null) beacon.enabled = true;
         }
 
+        /// <summary>Yakalama anında kısa darbe savrulma/takla animasyonu başlatır (havuzdan hemen önce).</summary>
+        public void BeginCaptureTumble(Vector3 impactDir)
+        {
+            Alive = false;
+            tumbleTimer = 0.24f;
+            Vector3 d = impactDir.sqrMagnitude > 0.001f ? impactDir.normalized : Vector3.forward;
+            tumbleVelocity = d * 6.5f + Vector3.up * 5.2f;
+            if (halo != null) halo.gameObject.SetActive(false);
+            if (beacon != null) beacon.enabled = false;
+            if (externalAnimator != null && hasAnimHit) externalAnimator.SetTrigger("Hit");
+        }
+
         public void Deactivate()
         {
             Alive = false;
+            tumbleTimer = 0f;
+            if (visualRoot != null)
+            {
+                visualRoot.localRotation = Quaternion.identity;
+                visualRoot.localScale = Vector3.one;
+            }
             gameObject.SetActive(false);
         }
 
-        /// <summary>Avı bir kare günceller. Ömür süresi dolduysa false döner.</summary>
+        /// <summary>Avı bir kare günceller. Ömür veya takla süresi dolduysa false döner.</summary>
         public bool Tick(float dt, Vector3 snakePos, Vector3 snakeForward)
         {
+            if (tumbleTimer > 0f)
+            {
+                tumbleTimer -= dt;
+                tumbleVelocity += Vector3.down * (18f * dt);
+                transform.position += tumbleVelocity * dt;
+                visualRoot.Rotate(480f * dt, 300f * dt, 220f * dt);
+                float sc = Mathf.Clamp01(tumbleTimer / 0.24f);
+                visualRoot.localScale = Vector3.one * sc;
+                if (tumbleTimer <= 0f)
+                {
+                    Deactivate();
+                    return false;
+                }
+                return true;
+            }
             if (!Alive) return false;
             clock += dt;
             age += dt;
@@ -309,6 +366,8 @@ namespace Snake3D
                     wasAlerted = true;
                     startleTimer = 0.24f;
                     if (onAlert != null) onAlert();
+                    if (onLeafBurst != null) onLeafBurst(transform.position);
+                    if (externalAnimator != null && hasAnimStartle) externalAnimator.SetTrigger("Startle");
                 }
                 urgent = true;
                 Vector3 away = distToSnake > 0.01f ? -toSnake / distToSnake : -snakeForward;
@@ -390,7 +449,9 @@ namespace Snake3D
             if (desiredDir.sqrMagnitude > 0.0001f) desiredDir.Normalize();
             else desiredDir = moveDir;
 
+            float turnDelta = Vector3.SignedAngle(moveDir, desiredDir, Vector3.up);
             moveDir = Vector3.Slerp(moveDir, desiredDir, 1f - Mathf.Exp(-Spec.turnRate * dt)).normalized;
+            bankAngle = Mathf.Lerp(bankAngle, Mathf.Clamp(-turnDelta * 0.45f, -18f, 18f), 1f - Mathf.Exp(-9f * dt));
 
             Vector3 nextPos = transform.position + moveDir * (speed * dt);
             nextPos.x = Mathf.Clamp(nextPos.x, -arena.HalfSize + 4.5f, arena.HalfSize - 4.5f);
@@ -421,7 +482,26 @@ namespace Snake3D
             }
 
             Animate(dt, speed, urgent);
+            if (externalAnimator != null)
+            {
+                if (hasAnimSpeed) externalAnimator.SetFloat("Speed", speed);
+                if (hasAnimFlee) externalAnimator.SetBool("IsFleeing", urgent);
+                if (hasAnimCharge) externalAnimator.SetBool("IsCharging", state == Behavior.Charge);
+            }
             return true;
+        }
+
+        private void CacheAnimatorParams()
+        {
+            if (externalAnimator == null) return;
+            foreach (var p in externalAnimator.parameters)
+            {
+                if (p.name == "Speed") hasAnimSpeed = true;
+                else if (p.name == "IsFleeing") hasAnimFlee = true;
+                else if (p.name == "IsCharging") hasAnimCharge = true;
+                else if (p.name == "Startle") hasAnimStartle = true;
+                else if (p.name == "Hit") hasAnimHit = true;
+            }
         }
 
         private void Animate(float dt, float speed, bool urgent)
@@ -450,6 +530,12 @@ namespace Snake3D
                 ? Mathf.Abs(Mathf.Sin(clock * (urgent ? 10.5f : 3.5f))) * (urgent ? 0.34f : 0.12f)
                 : Mathf.Abs(Mathf.Sin(clock * strideFreq)) * (urgent ? 0.14f : 0.04f));
             visualRoot.localPosition = new Vector3(0f, hop, 0f);
+
+            // Gövde eğimi (tavşan zıplama, geyik dörtnala, domuz saldırı eğimi) + panik yatışı
+            float gaitPitch = Archetype == PreyArchetype.Rabbit
+                ? Mathf.Cos(clock * (urgent ? 10.5f : 3.5f)) * (urgent ? 14f : 5f)
+                : (state == Behavior.Charge ? 12f : (urgent ? Mathf.Sin(clock * strideFreq) * 6f + 4f : 0f));
+            visualRoot.localRotation = Quaternion.Euler(gaitPitch, 0f, bankAngle);
 
             if (tail != null && Archetype == PreyArchetype.Deer)
                 tail.localRotation = Quaternion.Euler(0f, Mathf.Sin(clock * 8f) * 18f, 0f);

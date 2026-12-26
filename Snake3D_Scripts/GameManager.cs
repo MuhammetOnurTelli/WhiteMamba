@@ -99,7 +99,7 @@ namespace Snake3D
             sound.Init();
 
             food = NewChild<FoodSpawner>("Wildlife");
-            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
+            food.Init(Arena, Snake, fx.PreyDust, fx.PreyScent, sound.PreyAlert, fx.GrassLeafBurst, rabbitModelPrefab, deerModelPrefab, boarModelPrefab, goldenStagModelPrefab);
 
             skyFlock = NewChild<SkyFlock>("SkyFlock");
             skyFlock.Init(Arena);
@@ -185,13 +185,14 @@ namespace Snake3D
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             if (Arena != null && Snake != null && Snake.Head != null) Arena.Tick(Snake.Head.position);
             if (env != null) env.Tick(dt);
-            if (postFx != null) postFx.Tick(dt, playing && Snake.Boosting);
+            if (postFx != null) postFx.Tick(dt, playing && Snake.Boosting, playing && Snake.StrikeActive);
             if (State != GameState.Paused && fx != null && Snake != null && Snake.Head != null) fx.Tick(dt, Snake.Head.position);
             if (State != GameState.Paused && skyFlock != null && Snake != null && Snake.Head != null) skyFlock.Tick(dt, Snake.Head.position);
 
             switch (State)
             {
                 case GameState.Ready:
+                    Snake.TickIdle(dt);
                     Snake.UpdateMouthForFood(food.NearestFoodPosition);
                     if (InputReader.ConfirmPressed()) State = GameState.Playing;
                     break;
@@ -226,12 +227,15 @@ namespace Snake3D
             if (Snake.JustStruck)
             {
                 fx.StrikeBurst(Snake.Head.position, Snake.Forward);
+                if (!Snake.InWater) fx.GrassLeafBurst(Snake.Head.position);
                 if (sound != null) sound.Strike();
                 if (chase != null) chase.Punch(6.5f);
+                if (postFx != null) postFx.SetStrikePulse(1f);
             }
-            else if (Snake.Boosting && !Snake.InWater)
+            else if (Snake.Boosting)
             {
-                fx.EmitBoostDust(Snake.TailPosition, dt);
+                fx.EmitWindStreak(Snake.Head.position, Snake.Forward, dt);
+                if (!Snake.InWater) fx.EmitBoostDust(Snake.TailPosition, dt);
             }
 
             BoundaryWarning = Arena.GetBoundaryProximity(Snake.Head.position);
@@ -286,8 +290,10 @@ namespace Snake3D
             LastCatchTimer = 1.4f;
 
             fx.PreyCatch(capture.position, capture.archetype);
+            if (!Snake.InWater) fx.GrassLeafBurst(capture.position);
             bool heavy = capture.isGolden || capture.archetype == PreyArchetype.Boar;
             hitstopTimer = heavy ? 0.068f : 0.042f;
+            if (postFx != null) postFx.TriggerImpactFlash(heavy ? 1.0f : 0.55f);
             chase.Punch(heavy ? 15f : 9f);
             chase.Shake(heavy ? 0.28f : 0.14f, 0.18f);
 

@@ -9,7 +9,7 @@ namespace Snake3D
     /// </summary>
     public class ParticleFX : MonoBehaviour
     {
-        private const int BurstPool = 220;
+        private const int BurstPool = 280;
         private const int MoteCount = 72;
         private const float MoteBoxHalf = 24f;
 
@@ -24,12 +24,13 @@ namespace Snake3D
         private readonly Bit[] bits = new Bit[BurstPool];
         private readonly Transform[] motes = new Transform[MoteCount];
         private readonly Vector3[] moteOffset = new Vector3[MoteCount];
-        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, moteMat;
+        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, leafMat, windMat, moteMat;
         private ArenaBuilder arena;
         private int next;
         private float clock;
         private float trailTimer;
         private float splashTimer;
+        private float windTimer;
         private bool risingEmbers;
         private bool initialized;
 
@@ -44,6 +45,8 @@ namespace Snake3D
             strikeMat = VisualFactory.CreateMaterial(new Color(0.45f, 0.95f, 0.78f), 1.7f, 0.6f);
             waterSplashMat = VisualFactory.CreateMaterial(new Color(0.78f, 0.94f, 1.0f), 0.45f, 0.92f, 0.1f);
             scentMat = VisualFactory.CreateMaterial(new Color(0.55f, 0.96f, 0.68f), 1.45f, 0.3f, 0f);
+            leafMat = VisualFactory.CreateMaterial(new Color(0.32f, 0.64f, 0.24f), 0.10f, 0.35f, 0f);
+            windMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.96f, 1.0f), 1.65f, 0.5f, 0f);
             moteMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.98f, 0.58f), 1.25f, 0.4f);
 
             for (int i = 0; i < BurstPool; i++)
@@ -169,6 +172,49 @@ namespace Snake3D
             bit.t.gameObject.SetActive(true);
         }
 
+        public void GrassLeafBurst(Vector3 pos)
+        {
+            if (!IsReady()) return;
+            float gy = (arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f) + 0.18f;
+            for (int n = 0; n < 10; n++)
+            {
+                Bit bit = bits[next];
+                next = (next + 1) % BurstPool;
+                if (bit == null || bit.t == null) continue;
+                bit.velocity = new Vector3(Random.Range(-2.6f, 2.6f), Random.Range(2.0f, 4.4f), Random.Range(-2.6f, 2.6f));
+                bit.gravity = 7.2f;
+                bit.maxLife = bit.life = Random.Range(0.45f, 0.85f);
+                bit.size = Random.Range(0.09f, 0.18f);
+                bit.r.sharedMaterial = leafMat;
+                bit.t.position = new Vector3(pos.x, gy, pos.z);
+                bit.t.rotation = Random.rotation;
+                bit.t.localScale = new Vector3(bit.size * 1.4f, bit.size * 0.35f, bit.size * 0.8f);
+                bit.t.gameObject.SetActive(true);
+            }
+        }
+
+        public void EmitWindStreak(Vector3 pos, Vector3 forward, float dt)
+        {
+            if (!IsReady()) return;
+            windTimer -= dt;
+            if (windTimer > 0f) return;
+            windTimer = 0.032f;
+            Bit bit = bits[next];
+            next = (next + 1) % BurstPool;
+            if (bit == null || bit.t == null) return;
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+            Vector3 spawn = pos + right * Random.Range(-1.4f, 1.4f) + Vector3.up * Random.Range(0.35f, 1.1f);
+            bit.velocity = -forward * Random.Range(14f, 20f);
+            bit.gravity = 0f;
+            bit.maxLife = bit.life = Random.Range(0.14f, 0.24f);
+            bit.size = 0.08f;
+            bit.r.sharedMaterial = windMat;
+            bit.t.position = spawn;
+            bit.t.rotation = Quaternion.LookRotation(forward);
+            bit.t.localScale = new Vector3(0.045f, 0.045f, Random.Range(1.0f, 1.8f));
+            bit.t.gameObject.SetActive(true);
+        }
+
         public void EmitWaterSplash(Vector3 pos, float dt)
         {
             if (!IsReady()) return;
@@ -269,7 +315,8 @@ namespace Snake3D
                     bit.velocity.x *= 0.7f;
                     bit.velocity.z *= 0.7f;
                 }
-                bit.t.localScale = Vector3.one * (bit.size * (bit.life / bit.maxLife));
+                if (bit.gravity != 0f)
+                    bit.t.localScale = Vector3.one * (bit.size * (bit.life / bit.maxLife));
             }
 
             // Ortam parçacıklarını geniş haritada oyuncu etrafında sürekli sarmala
@@ -293,7 +340,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, moteMat };
+            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, scentMat, leafMat, windMat, moteMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }

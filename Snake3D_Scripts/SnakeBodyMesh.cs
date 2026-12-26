@@ -129,7 +129,8 @@ namespace Snake3D
 
                 // Her gövde halkası GetHeightAt ile arazi eğimine tam oturur; derin göl/nehirde su yüzeyinde yüzer.
                 float slitherLift = Mathf.Sin(clock * 6f - arcBuffer[i] * 2.1f) * 0.015f;
-                float radius = ComputeRadius(t, arcBuffer[i], baseRadius, clock, eatWaves);
+                float breathe = 1f + Mathf.Sin(clock * 2.6f - t * 2.0f) * 0.032f;
+                float radius = ComputeRadius(t, arcBuffer[i], baseRadius, clock, eatWaves) * breathe;
                 float groundY = arena != null ? arena.GetHeightAt(pos.x, pos.z) : 0f;
                 float surfY = arena != null ? Mathf.Max(groundY, arena.WaterLevel - 0.10f) : groundY;
                 pos.y = surfY + radius * 0.66f + slitherLift;
@@ -138,7 +139,7 @@ namespace Snake3D
                 radiusBuffer[i] = radius;
             }
 
-            // 2. Arazi normaliyle hizalanmış paralel çerçeve ile köşe noktalarını doldur
+            // 2. Arazi normaliyle hizalanmış paralel çerçeve + doğal yanal sürünme dalgası (slither undulation)
             Vector3 prevForward = headForward.normalized;
             int vIdx = 0;
             for (int i = 0; i < ringCount; i++)
@@ -161,6 +162,12 @@ namespace Snake3D
                 if (right.sqrMagnitude < 0.0001f) right = Vector3.right;
                 else right.Normalize();
                 Vector3 up = Vector3.Cross(fwd, right).normalized;
+
+                // Boyunda 0 olan, gövde ve kuyrukta doğal S-kıvrımı yaratan yanal dalga
+                float tNorm = (float)i / (ringCount - 1);
+                float slitherEnv = Mathf.Clamp01(tNorm * 3.2f) * (1f - tNorm * 0.45f);
+                float slitherLat = Mathf.Sin(clock * 7.2f - arcBuffer[i] * 1.45f) * (inWater ? 0.22f : 0.13f) * slitherEnv;
+                center += right * slitherLat;
 
                 float r = radiusBuffer[i];
                 // Negatif v: pulların sivri uçları kafadan kuyruğa doğru baksın.

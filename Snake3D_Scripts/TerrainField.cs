@@ -138,10 +138,14 @@ namespace Snake3D
             }
 
             float nNoise = Mathf.PerlinNoise(x * 0.022f + 5.2f, z * 0.022f + 8.7f);
+            float moisture = Mathf.PerlinNoise(x * 0.011f + 31.4f, z * 0.011f + 19.2f);
             Color col = Color.Lerp(valleyCol, hillCol, Smoothstep(2.0f, 10.5f, height + nNoise * 3.5f));
 
             float shoreBlend = 1f - Smoothstep(WaterLevel - 0.15f, WaterLevel + 2.2f, height);
             col = Color.Lerp(col, shoreCol, shoreBlend * 0.88f);
+            col = Color.Lerp(col, col * new Color(0.84f, 1.04f, 0.86f), moisture * 0.30f * (1f - Smoothstep(6f, 16f, height)));
+            float wetZone = 1f - Smoothstep(WaterLevel - 0.10f, WaterLevel + 1.05f, height);
+            col = Color.Lerp(col, col * new Color(0.56f, 0.58f, 0.62f), wetZone * 0.72f);
 
             float slopeRock = 1f - Smoothstep(0.66f, 0.89f, normal.y);
             col = Color.Lerp(col, rockCol, Mathf.Clamp01(slopeRock * 1.18f));
@@ -296,6 +300,68 @@ namespace Snake3D
                     float wy = GetHeightAt(wx, wz);
                     Vector3 n = GetNormalAt(wx, wz);
                     pixels[iz * size + ix] = EvaluateSurfaceColor(wx, wz, wy, n, biomeKey);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        /// <summary>Su derinliği ve kıyı köpüğü (shore foam) için dünya ölçekli renk haritası pişirir.</summary>
+        public Texture2D BakeWaterDepthAndFoamTexture(int texSize, string biomeKey)
+        {
+            int size = Mathf.Clamp(texSize, 128, 512);
+            Color shallow, deep, foam;
+            switch (biomeKey)
+            {
+                case "desert":
+                    shallow = new Color(0.28f, 0.56f, 0.50f);
+                    deep = new Color(0.12f, 0.30f, 0.30f);
+                    foam = new Color(0.86f, 0.88f, 0.82f);
+                    break;
+                case "ice":
+                    shallow = new Color(0.58f, 0.82f, 0.94f);
+                    deep = new Color(0.24f, 0.44f, 0.62f);
+                    foam = new Color(0.95f, 0.98f, 1.0f);
+                    break;
+                case "lava":
+                    shallow = new Color(1.0f, 0.48f, 0.12f);
+                    deep = new Color(0.52f, 0.10f, 0.04f);
+                    foam = new Color(1.0f, 0.82f, 0.34f);
+                    break;
+                default:
+                    shallow = new Color(0.18f, 0.56f, 0.60f);
+                    deep = new Color(0.06f, 0.22f, 0.30f);
+                    foam = new Color(0.82f, 0.94f, 0.95f);
+                    break;
+            }
+
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "WaterDepthFoam_" + biomeKey,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color[size * size];
+
+            for (int iz = 0; iz < size; iz++)
+            {
+                float vz = (float)iz / (size - 1);
+                float wz = Mathf.Lerp(-TotalHalfSize, TotalHalfSize, vz);
+                for (int ix = 0; ix < size; ix++)
+                {
+                    float vx = (float)ix / (size - 1);
+                    float wx = Mathf.Lerp(-TotalHalfSize, TotalHalfSize, vx);
+                    float depth = Mathf.Max(0f, WaterLevel - GetHeightAt(wx, wz));
+                    float tDepth = Smoothstep(0f, 2.8f, depth);
+                    Color c = Color.Lerp(shallow, deep, tDepth);
+
+                    float nFoam = Mathf.PerlinNoise(wx * 0.16f + 7f, wz * 0.16f + 13f);
+                    float foamBand = 1f - Smoothstep(0.05f, 0.88f, depth + (nFoam - 0.5f) * 0.42f);
+                    c = Color.Lerp(c, foam, Mathf.Clamp01(foamBand * 0.78f));
+                    c.a = 1f;
+                    pixels[iz * size + ix] = c;
                 }
             }
 

@@ -40,6 +40,7 @@ namespace Snake3D
         private Action<Vector3> dustCallback;
         private Action<Vector3, bool> scentCallback;
         private Action alertCallback;
+        private Action<Vector3> leafCallback;
 
         private readonly List<PreyAI> rabbitPool = new List<PreyAI>();
         private readonly List<PreyAI> deerPool = new List<PreyAI>();
@@ -140,6 +141,7 @@ namespace Snake3D
             Action<Vector3> onDust,
             Action<Vector3, bool> onScent = null,
             Action onAlert = null,
+            Action<Vector3> onLeafBurst = null,
             GameObject rabbitPrefab = null,
             GameObject deerPrefab = null,
             GameObject boarPrefab = null,
@@ -150,6 +152,7 @@ namespace Snake3D
             dustCallback = onDust;
             scentCallback = onScent;
             alertCallback = onAlert;
+            leafCallback = onLeafBurst;
 
             Preallocate(rabbitPool, PreyArchetype.Rabbit, RabbitSpec, 14, rabbitPrefab);
             Preallocate(deerPool, PreyArchetype.Deer, DeerSpec, 12, deerPrefab);
@@ -175,7 +178,7 @@ namespace Snake3D
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
             var ai = go.AddComponent<PreyAI>();
-            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback);
+            ai.BuildVisual(type, spec, prefab, dustCallback, scentCallback, alertCallback, leafCallback);
             return ai;
         }
 
@@ -208,14 +211,14 @@ namespace Snake3D
             for (int i = activeList.Count - 1; i >= 0; i--)
             {
                 PreyAI prey = activeList[i];
-                if (!prey.Alive)
+                if (!prey.Alive && !prey.Dying)
                 {
                     activeList.RemoveAt(i);
                     continue;
                 }
 
                 // 1000x1000m dünyada uzaklaşan avları havuza geri al (oyuncu çevresinde canlı ekosistem).
-                if (!prey.Spec.isGolden && (prey.Position - headPos).sqrMagnitude > recycleRadius * recycleRadius)
+                if (prey.Alive && !prey.Spec.isGolden && (prey.Position - headPos).sqrMagnitude > recycleRadius * recycleRadius)
                 {
                     prey.Deactivate();
                     activeList.RemoveAt(i);
@@ -230,6 +233,8 @@ namespace Snake3D
                         goldenTimer = UnityEngine.Random.Range(goldenDelay.x, goldenDelay.y);
                     continue;
                 }
+
+                if (!prey.Alive) continue; // Takla animasyonunda olan av tekrar yakalanmasın.
 
                 Vector3 d = prey.Position - headPos;
                 d.y = 0f;
@@ -249,8 +254,7 @@ namespace Snake3D
                         isGolden = prey.Spec.isGolden,
                         color = prey.Spec.blipColor
                     };
-                    prey.Deactivate();
-                    activeList.RemoveAt(i);
+                    prey.BeginCaptureTumble(headFwd);
                     if (capture.isGolden)
                         goldenTimer = UnityEngine.Random.Range(goldenDelay.x, goldenDelay.y);
                 }

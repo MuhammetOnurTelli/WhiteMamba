@@ -33,6 +33,7 @@ namespace Snake3D
             Action<Vector3> onDust = null,
             Action<Vector3, bool> onScent = null,
             Action onAlert = null,
+            Action<Vector3> onLeafBurst = null,
             GameObject rabbitPrefab = null,
             GameObject deerPrefab = null,
             GameObject boarPrefab = null,
@@ -40,7 +41,7 @@ namespace Snake3D
         {
             preySpawner = GetComponent<PreySpawner>();
             if (preySpawner == null) preySpawner = gameObject.AddComponent<PreySpawner>();
-            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab);
+            preySpawner.Init(arenaRef, snakeRef, onDust, onScent, onAlert, onLeafBurst, rabbitPrefab, deerPrefab, boarPrefab, goldenStagPrefab);
         }
 
         public void ResetFood()

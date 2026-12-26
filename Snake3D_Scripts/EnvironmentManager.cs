@@ -62,8 +62,16 @@ namespace Snake3D
             }
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 0.88f;
-            sun.shadowBias = 0.03f;
-            sun.shadowNormalBias = 0.35f;
+            sun.shadowBias = 0.025f;
+            sun.shadowNormalBias = 0.32f;
+
+            // Geniş 1000x1000m arazide keskin yakın gölgeler için kademeli yumuşak gölge ayarları
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.shadowDistance = 165f;
+            RenderSettings.ambientIntensity = 0.94f;
+            RenderSettings.reflectionIntensity = 1.08f;
 
             var skyTemplate = Resources.Load<Material>("SnakeSkyMat");
             var panoShader = Shader.Find("Skybox/Panoramic");
