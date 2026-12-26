@@ -259,6 +259,7 @@ namespace Snake3D
             float speed = Mathf.Min(maxSpeed, baseSpeed + speedPerSegment * (activeCount - startSegments));
             if (StrikeActive) speed *= strikeMultiplier;
             else if (Boosting) speed *= boostMultiplier;
+            if (InWater && !StrikeActive) speed *= 0.92f;
             if (bonusBoostTime > 0f) { bonusBoostTime -= dt; speed *= 1.22f; }
 
             int steps = Mathf.Max(1, Mathf.CeilToInt(dt / MaxSubStep));

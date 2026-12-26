@@ -15,7 +15,7 @@ namespace Snake3D
         public bool Muted { get; private set; }
 
         private AudioSource sfx, hum, ambient;
-        private AudioClip eat, bonus, swoosh, strikeClip, thud, humClip, windClip;
+        private AudioClip eat, bonus, swoosh, strikeClip, splashClip, thud, humClip, windClip;
         private readonly List<AudioClip> generatedClips = new List<AudioClip>();
         private float lastTurn, swooshCooldown;
 
@@ -64,6 +64,16 @@ namespace Snake3D
                 float bp = lp - prev * 0.85f;
                 prev = lp;
                 return bp * Mathf.Sin(t / 0.24f * Mathf.PI) * 0.55f;
+            });
+
+            // Suya giriş sıçrama sesi
+            float spLp = 0f;
+            splashClip = LoadOrMake("Audio/splash", "Splash", 0.36f, t =>
+            {
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                spLp += (w - spLp) * 0.28f;
+                float env = Mathf.Exp(-t * 6.5f) * Mathf.Clamp01(t / 0.015f);
+                return spLp * env * 0.72f;
             });
 
             // Çarpışma / Açlık tükenmesi
@@ -136,10 +146,11 @@ namespace Snake3D
             return Mathf.Sin(2f * Mathf.PI * frequency * t);
         }
 
-        public void Eat() { sfx.pitch = Random.Range(0.95f, 1.07f); sfx.PlayOneShot(eat, 0.85f); }
-        public void Bonus() { sfx.pitch = 1f; sfx.PlayOneShot(bonus, 0.9f); }
-        public void Strike() { sfx.pitch = Random.Range(0.94f, 1.06f); sfx.PlayOneShot(strikeClip, 0.9f); }
-        public void GameOver() { sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
+        public void Eat() { if (sfx == null) return; sfx.pitch = Random.Range(0.95f, 1.07f); sfx.PlayOneShot(eat, 0.85f); }
+        public void Bonus() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(bonus, 0.9f); }
+        public void Strike() { if (sfx == null) return; sfx.pitch = Random.Range(0.94f, 1.06f); sfx.PlayOneShot(strikeClip, 0.9f); }
+        public void WaterSplash() { if (sfx == null || splashClip == null) return; sfx.pitch = Random.Range(0.92f, 1.12f); sfx.PlayOneShot(splashClip, 0.65f); }
+        public void GameOver() { if (sfx == null) return; sfx.pitch = 1f; sfx.PlayOneShot(thud, 1f); }
 
         public void ToggleMute()
         {
@@ -151,13 +162,14 @@ namespace Snake3D
 
         private void ApplyMute()
         {
-            sfx.mute = Muted;
-            hum.mute = Muted;
-            ambient.mute = Muted;
+            if (sfx != null) sfx.mute = Muted;
+            if (hum != null) hum.mute = Muted;
+            if (ambient != null) ambient.mute = Muted;
         }
 
         public void Tick(float dt, bool boosting, float turn)
         {
+            if (sfx == null || hum == null) return;
             hum.volume = Mathf.MoveTowards(hum.volume, boosting ? 0.30f : 0f, dt * 2.2f);
             swooshCooldown -= dt;
             if (turn != 0f && turn != lastTurn && swooshCooldown <= 0f)

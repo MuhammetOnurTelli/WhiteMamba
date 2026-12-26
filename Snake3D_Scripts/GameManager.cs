@@ -62,6 +62,7 @@ namespace Snake3D
         private float comboTimer;
         private float overTime;
         private float hitstopTimer;
+        private bool wasInWater;
 
         public void TogglePause()
         {
@@ -71,6 +72,8 @@ namespace Snake3D
 
         private void Awake()
         {
+            // Reload Domain kapalıyken eski statik UI köşesi kalmasın.
+            InputReader.BlockedCorner = Vector2.zero;
             HighScore = PlayerPrefs.GetInt(HighScoreKey, 0);
             if (enforceMinimumWildernessSize && arenaHalfSize < 400f)
                 arenaHalfSize = 500f;
@@ -136,6 +139,7 @@ namespace Snake3D
             LastCatchLabel = null;
             LastDeathReason = DeathReason.None;
             BoundaryWarning = 0f;
+            wasInWater = false;
             Snake.ResetSnake();
             food.ResetFood();
             chase.Snap();
@@ -147,6 +151,9 @@ namespace Snake3D
 
         private void Update()
         {
+            // Play Mode sırasında hot-reload gerçekleşirse null referans yağmurunu önle.
+            if (Snake == null || Arena == null || fx == null || Snake.Head == null) return;
+
             if (InputReader.CameraTogglePressed()) chase.Toggle();
             if (InputReader.MutePressed()) ToggleMute();
 
@@ -195,13 +202,20 @@ namespace Snake3D
                 return;
             }
 
+            if (Snake.InWater)
+            {
+                if (!wasInWater && sound != null) sound.WaterSplash();
+                fx.EmitWaterSplash(Snake.Head.position, dt);
+            }
+            wasInWater = Snake.InWater;
+
             if (Snake.JustStruck)
             {
                 fx.StrikeBurst(Snake.Head.position, Snake.Forward);
-                sound.Strike();
-                chase.Punch(6.5f);
+                if (sound != null) sound.Strike();
+                if (chase != null) chase.Punch(6.5f);
             }
-            else if (Snake.Boosting)
+            else if (Snake.Boosting && !Snake.InWater)
             {
                 fx.EmitBoostDust(Snake.TailPosition, dt);
             }

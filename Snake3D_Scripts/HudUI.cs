@@ -74,7 +74,7 @@ namespace Snake3D
 
         private void OnGUI()
         {
-            if (game == null || game.Snake == null) return;
+            if (game == null || game.Snake == null || game.Snake.Head == null) return;
             EnsureStyles();
 
             float scale = Mathf.Max(0.45f, Mathf.Min(Screen.height / 720f, Screen.width / 720f));
@@ -195,7 +195,7 @@ namespace Snake3D
                 DrawCompassBlip(game.GoldenPrey.Position, fwd, cx, bar.y + 26, halfW, dotGold, 9f);
 
             // Bölge, kademe ve koordinat rozeti
-            string zone = game.CurrentZoneName ?? "Açık Bozkır";
+            string zone = game.Snake.InWater ? "~ YÜZÜYOR" : (game.CurrentZoneName ?? "Açık Bozkır");
             Vector3 hp = game.Snake.Head.position;
             string lvl = game.Levels != null ? ("Kademe " + game.Levels.CurrentLevelNumber + " • " + game.Levels.CurrentBiomeName) : "";
             string coords = Mathf.RoundToInt(hp.x) + ", " + Mathf.RoundToInt(hp.z);

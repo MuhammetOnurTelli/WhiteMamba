@@ -24,12 +24,14 @@ namespace Snake3D
         private readonly Bit[] bits = new Bit[BurstPool];
         private readonly Transform[] motes = new Transform[MoteCount];
         private readonly Vector3[] moteOffset = new Vector3[MoteCount];
-        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, moteMat;
+        private Material foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, moteMat;
         private ArenaBuilder arena;
         private int next;
         private float clock;
         private float trailTimer;
+        private float splashTimer;
         private bool risingEmbers;
+        private bool initialized;
 
         public void Init(ArenaBuilder arenaRef)
         {
@@ -40,6 +42,7 @@ namespace Snake3D
             crashMat = VisualFactory.CreateMaterial(new Color(0.32f, 0.68f, 0.24f), 0.7f, 0.6f);
             dustMat = VisualFactory.CreateMaterial(new Color(0.72f, 0.64f, 0.52f), 0.12f, 0.12f);
             strikeMat = VisualFactory.CreateMaterial(new Color(0.45f, 0.95f, 0.78f), 1.7f, 0.6f);
+            waterSplashMat = VisualFactory.CreateMaterial(new Color(0.78f, 0.94f, 1.0f), 0.45f, 0.92f, 0.1f);
             moteMat = VisualFactory.CreateMaterial(new Color(0.88f, 0.98f, 0.58f), 1.25f, 0.4f);
 
             for (int i = 0; i < BurstPool; i++)
@@ -61,6 +64,13 @@ namespace Snake3D
                     Random.Range(-MoteBoxHalf, MoteBoxHalf));
                 motes[i].position = moteOffset[i];
             }
+            initialized = true;
+        }
+
+        private bool IsReady()
+        {
+            return initialized && bits != null && bits[0] != null && bits[0].t != null
+                && motes != null && motes[0] != null;
         }
 
         public void SetBiomeAtmosphere(Color particleColor, bool embers)
@@ -103,10 +113,12 @@ namespace Snake3D
 
         public void PreyDust(Vector3 pos)
         {
+            if (!IsReady()) return;
             for (int n = 0; n < 3; n++)
             {
                 Bit bit = bits[next];
                 next = (next + 1) % BurstPool;
+                if (bit == null || bit.t == null) continue;
                 bit.velocity = new Vector3(Random.Range(-1.1f, 1.1f), Random.Range(0.7f, 1.6f), Random.Range(-1.1f, 1.1f));
                 bit.gravity = 2.6f;
                 bit.maxLife = bit.life = Random.Range(0.28f, 0.48f);
@@ -120,10 +132,12 @@ namespace Snake3D
 
         public void StrikeBurst(Vector3 pos, Vector3 forward)
         {
+            if (!IsReady()) return;
             for (int n = 0; n < 18; n++)
             {
                 Bit bit = bits[next];
                 next = (next + 1) % BurstPool;
+                if (bit == null || bit.t == null) continue;
                 Vector3 spread = (-forward + Random.onUnitSphere * 0.65f).normalized;
                 spread.y = Mathf.Abs(spread.y) * 0.5f + 0.15f;
                 bit.velocity = spread * Random.Range(3.5f, 7.5f);
@@ -137,13 +151,38 @@ namespace Snake3D
             }
         }
 
+        public void EmitWaterSplash(Vector3 pos, float dt)
+        {
+            if (!IsReady()) return;
+            splashTimer -= dt;
+            if (splashTimer > 0f) return;
+            splashTimer = 0.055f;
+            float surfY = (arena != null ? arena.WaterLevel : 0f) + 0.06f;
+            for (int n = 0; n < 2; n++)
+            {
+                Bit bit = bits[next];
+                next = (next + 1) % BurstPool;
+                if (bit == null || bit.t == null) continue;
+                bit.velocity = new Vector3(Random.Range(-1.8f, 1.8f), Random.Range(1.8f, 3.4f), Random.Range(-1.8f, 1.8f));
+                bit.gravity = 10.5f;
+                bit.maxLife = bit.life = Random.Range(0.28f, 0.50f);
+                bit.size = Random.Range(0.08f, 0.16f);
+                bit.r.sharedMaterial = waterSplashMat;
+                bit.t.position = new Vector3(pos.x, surfY, pos.z);
+                bit.t.localScale = Vector3.one * bit.size;
+                bit.t.gameObject.SetActive(true);
+            }
+        }
+
         public void EmitBoostDust(Vector3 pos, float dt)
         {
+            if (!IsReady()) return;
             trailTimer -= dt;
             if (trailTimer > 0f) return;
             trailTimer = 0.045f;
             Bit bit = bits[next];
             next = (next + 1) % BurstPool;
+            if (bit == null || bit.t == null) return;
             bit.velocity = new Vector3(Random.Range(-0.9f, 0.9f), Random.Range(0.8f, 2.0f), Random.Range(-0.9f, 0.9f));
             bit.gravity = risingEmbers ? -1.5f : 2.2f;
             bit.maxLife = bit.life = Random.Range(0.28f, 0.55f);
@@ -156,8 +195,10 @@ namespace Snake3D
 
         public void Clear()
         {
+            if (!IsReady()) return;
             for (int i = 0; i < BurstPool; i++)
             {
+                if (bits[i] == null || bits[i].t == null) continue;
                 bits[i].life = 0f;
                 bits[i].t.gameObject.SetActive(false);
             }
@@ -165,10 +206,12 @@ namespace Snake3D
 
         private void Burst(Vector3 position, Material mat, int count, float speed, float gravity, float minSize, float maxSize)
         {
+            if (!IsReady()) return;
             for (int n = 0; n < count; n++)
             {
                 Bit bit = bits[next];
                 next = (next + 1) % BurstPool;
+                if (bit == null || bit.t == null) continue;
                 Vector3 dir = Random.onUnitSphere;
                 dir.y = Mathf.Abs(dir.y) * 0.95f + 0.15f;
                 bit.velocity = dir.normalized * Random.Range(speed * 0.35f, speed);
@@ -185,12 +228,13 @@ namespace Snake3D
 
         public void Tick(float dt, Vector3 focusPos)
         {
+            if (!IsReady()) return;
             clock += dt;
 
             for (int i = 0; i < BurstPool; i++)
             {
                 Bit bit = bits[i];
-                if (bit.life <= 0f) continue;
+                if (bit == null || bit.t == null || bit.life <= 0f) continue;
                 bit.life -= dt;
                 if (bit.life <= 0f)
                 {
@@ -214,6 +258,7 @@ namespace Snake3D
             float span = MoteBoxHalf * 2f;
             for (int i = 0; i < MoteCount; i++)
             {
+                if (motes[i] == null) continue;
                 float p = clock * 0.45f + i * 1.13f;
                 Vector3 o = moteOffset[i];
                 float dx = Mathf.Repeat(o.x - focusPos.x + MoteBoxHalf, span) - MoteBoxHalf;
@@ -230,7 +275,7 @@ namespace Snake3D
 
         private void OnDestroy()
         {
-            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, moteMat };
+            Material[] mats = { foodMat, goldMat, boarMat, crashMat, dustMat, strikeMat, waterSplashMat, moteMat };
             foreach (var m in mats) if (m != null) Destroy(m);
         }
     }
